@@ -15,14 +15,31 @@ A Wordle score tracker for two to eight friends. Paste your Wordle share text ea
 |---|---|
 | `logic.js` | Parsing, scoring and insights. No DOM, covered by `test/` |
 | `app.js` | Storage, rendering and events |
+| `config.js` | The Supabase project to use |
+| `supabase/setup.sql` | Creates the database |
 | `index.html`, `style.css` | The page |
+
+## Put it online with GitHub Pages and Supabase
+
+1. Merge the code into `main`. In the repo, open **Settings → Pages**, choose **Deploy from a branch**, then `main` and `/ (root)`.
+2. Create a free project at [supabase.com](https://supabase.com). Open its **SQL Editor**, paste all of `supabase/setup.sql` and press **Run**.
+3. Copy the project URL and the **publishable** key into `config.js` and commit. Never use the secret or `service_role` key: this repo and the page are public.
+
+Every change merged into `main` then updates the site within a few minutes. Scores are not affected.
+
+**Who can change scores:** anyone who finds the page, unless you set a passcode. To require one, run this in the SQL Editor:
+
+    select duel_private.set_passcode('four words you all know');
+
+Each player enters it once per device. Run it with `null` to remove it.
+
+Supabase pauses free projects that go a week with too little activity. Scores are kept, and you can resume it from the dashboard.
 
 ## Where scores live
 
-Published as a Claude artifact with the `db` capability, scores sync live between everyone:
-`results/<puzzle>-<player>` holds one score, `players/<a to h>` a name, and `words/<puzzle>` an answer with its tags and note.
-
-Opened anywhere else, such as `npm start`, the page saves to that browser only and does not sync.
+- **With `config.js` filled in:** in your Supabase project. Other players' changes appear within about 15 seconds.
+- **With `config.js` empty:** in each visitor's own browser, not shared.
+- **As a Claude artifact:** in the artifact's own database, whatever `config.js` says.
 
 ## Test
 
