@@ -20,7 +20,7 @@ A Wordle score tracker for two to eight friends. Paste your Wordle share text ea
 
 ## Put it on your phone
 
-1. Merge the code into `main`. In the repo, open **Settings → Pages**, choose **Deploy from a branch**, then `main` and `/ (root)`.
+1. Merge the code into `main`. In the repo, open **Settings → Pages** and set **Source** to **GitHub Actions**. Each merge then runs the tests and publishes the site.
 2. Open the site on your phone, then add it to your home screen. On iPhone use Safari: **Share → Add to Home Screen**. On Android use Chrome: **Install**.
 3. Open it from the new icon **before** adding scores. On iPhone, the home screen app and Safari keep separate scores.
 
