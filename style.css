@@ -36,7 +36,7 @@ fieldset{border:0;margin:0;padding:0}legend,form label{font-weight:600;padding:0
 .bar,.head{justify-content:space-between}
 header{padding-top:16px!important;padding-bottom:28px!important}
 .bar{margin-bottom:28px}#status{color:var(--soft);font-size:14px}#sub{margin-top:8px;font-size:17px}
-#demobar{margin-top:16px;padding:10px 14px;border:2px dashed var(--ink);border-radius:6px}#demobar button{margin-left:8px}
+.note{margin-top:16px;padding:10px 14px;border:2px dashed var(--ink);border-radius:6px}.note button{margin-left:8px}
 
 /* players: a fixed fill and readable ink for each slot */
 .pa{--c0:var(--a);--fill:#6a4ce2;--on:#fff}.pb{--c0:var(--b);--fill:#f47230;--on:#1c1208}.pc{--c0:var(--c);--fill:#00b894;--on:#04201a}.pd{--c0:var(--d);--fill:#ec4647;--on:#240506}
@@ -127,3 +127,4 @@ dialog form{display:grid;gap:6px}dialog h2{margin-bottom:12px}dialog form>input{
 #toast{pointer-events:none}#toast button{pointer-events:auto;background:none;border-color:currentColor}
 @media(max-width:640px){.two{grid-template-columns:minmax(0,1fr)}summary{grid-template-columns:minmax(0,1fr) auto}.chips{grid-column:1/-1;grid-row:2}#rank .name{min-width:112px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
+#backup{margin-top:44px;padding-top:24px;border-top:2px solid var(--line);max-width:68ch;display:grid;gap:10px}#backup .due{font-weight:700}

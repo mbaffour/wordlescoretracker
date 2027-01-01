@@ -5,6 +5,12 @@
 <title>Wordle duel</title>
 <meta name="claude:search" content="A Wordle score tracker for a group of friends. Players paste their daily results, earn a point for each solve and are ranked by points, attempts or days won. Shows a colourful scoreboard with today's tile grids, a race chart, streaks and weekday records, a full editable history, and a shelf of past answers to star, tag and search.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#6a4ce2">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Wordle duel">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/192.png">
+<link rel="apple-touch-icon" href="icons/180.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;700&family=Roboto+Slab:wght@800&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -19,7 +25,8 @@
   </div>
   <h1 id="headline">Wordle duel</h1>
   <p id="sub">Get the word, get a point.</p>
-  <p id="demobar" hidden>These are made-up sample scores. Nothing here is saved. <button id="demo-off">Back to our scores</button></p>
+  <p id="install" class="note" hidden><span></span> <button id="installnow" hidden>Install</button></p>
+  <p id="demobar" class="note" hidden>These are made-up sample scores. Nothing here is saved. <button id="demo-off">Back to our scores</button></p>
 </header>
 
 <section id="hero" aria-label="Scoreboard"></section>
@@ -59,6 +66,7 @@
     <fieldset class="seg" id="range"><legend class="vh">Time range</legend>
       <label><input type="radio" name="range" value="all" id="r-all" checked><span>All time</span></label>
       <label><input type="radio" name="range" value="month" id="r-month"><span>This month</span></label>
+      <label><input type="radio" name="range" value="year" id="r-year"><span>This year</span></label>
       <label><input type="radio" name="range" value="30" id="r-30"><span>30 days</span></label>
       <label><input type="radio" name="range" value="7" id="r-7"><span>7 days</span></label>
     </fieldset></div>
@@ -101,6 +109,13 @@
       <button id="copy" class="quiet">Copy scoreboard</button><button id="csv" class="quiet">Copy as CSV</button></div></div>
   <div id="days"></div>
   <button id="more" hidden>Show older days</button>
+  <div id="backup" hidden>
+    <h3>Keep your scores safe</h3>
+    <p class="soft">They’re stored only on this device, in this app. Deleting the app, or clearing its website data, deletes them. A backup file brings them back, or moves them to a new phone.</p>
+    <p id="backupwhen"></p>
+    <div class="tools"><button id="save-file">Save a backup</button><button id="load-file" class="quiet">Restore from a backup</button></div>
+    <input type="file" id="file" accept=".json,application/json" hidden>
+  </div>
 </section>
 
 <dialog id="names" aria-labelledby="names-h"><form id="namesform">

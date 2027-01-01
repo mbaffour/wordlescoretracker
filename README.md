@@ -16,15 +16,21 @@ A Wordle score tracker for two to eight friends. Paste your Wordle share text ea
 | `logic.js` | Parsing, scoring and insights. No DOM, covered by `test/` |
 | `app.js` | Storage, rendering and events |
 | `index.html`, `style.css` | The page |
+| `sw.js`, `manifest.webmanifest`, `icons/` | Home screen app and offline use |
 
-## Put it online with GitHub Pages
+## Put it on your phone
 
-Merge the code into `main`. In the repo, open **Settings → Pages**, choose **Deploy from a branch**, then `main` and `/ (root)`. Every change merged into `main` then updates the site within a few minutes.
+1. Merge the code into `main`. In the repo, open **Settings → Pages**, choose **Deploy from a branch**, then `main` and `/ (root)`.
+2. Open the site on your phone, then add it to your home screen. On iPhone use Safari: **Share → Add to Home Screen**. On Android use Chrome: **Install**.
+3. Open it from the new icon **before** adding scores. On iPhone, the home screen app and Safari keep separate scores.
+
+It works offline, and picks up new versions from `main` when it's online.
 
 ## Where scores live
 
-- **On GitHub Pages, or opened locally:** in that browser only. Scores are not shared between people or devices, and clearing the browser's site data deletes them.
-- **As a Claude artifact:** in the artifact's own database, synced live between everyone who can open it.
+Only on that device, inside the app. Nothing is uploaded, and scores are not shared between phones. Deleting the app or clearing its website data deletes them, so use **Save a backup** now and then. **Restore from a backup** brings them back, or moves them to a new phone.
+
+Published as a Claude artifact instead, the same page uses the artifact's shared database.
 
 ## Test
 
