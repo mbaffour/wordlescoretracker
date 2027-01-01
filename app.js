@@ -12,7 +12,7 @@ const S = { results: new Map(), players: new Map(), words: new Map(), me: local.
 const PARTS = ['results', 'players', 'words'];
 let store = null, saving = false;
 
-/* ---------- storage: the Claude artifact's database, Supabase, or just this browser ---------- */
+/* ---------- storage: the artifact's shared database, or this browser when run on its own ---------- */
 function dbStore(db) {
   const late = setTimeout(() => status('Can’t reach the shared scores yet. Still trying…'), 10000), got = new Set();
   const fail = () => { clearTimeout(late); S.canSave = false; status('Lost the connection to your shared scores. Reopen the page to reconnect.'); form(); };
@@ -23,46 +23,6 @@ function dbStore(db) {
     render();
   }, fail);
   return { put: (path, v) => db.doc(path).set(v), del: path => db.doc(path).delete() };
-}
-function supabaseStore({ url, key }) {
-  const headers = { apikey: key, 'Content-Type': 'application/json', ...(key.startsWith('eyJ') ? { Authorization: 'Bearer ' + key } : {}) };
-  let rev = -1, writes = 0, busy = false, pass = local.get('duel-pass');
-  const call = async (fn, body) => {
-    const res = await fetch(`${url.replace(/\/+$/, '')}/rest/v1/rpc/${fn}`, { method: 'POST', headers, body: JSON.stringify({ ...body, ...(pass ? { pass } : {}) }), signal: AbortSignal.timeout(15000) });
-    const text = await res.text(); let data = null; try { data = JSON.parse(text); } catch {}
-    if (res.ok) return data;
-    const code = ['passcode', 'invalid', 'full'].includes(data?.message) ? data.message : 'http';
-    if (code === 'passcode') { S.canSave = false; rev = -1; status('This group uses a passcode'); form(); if (!$('join').open) $('join').showModal(); }
-    throw Object.assign(new Error(data?.message || res.status), { code });
-  };
-  async function load() {
-    if (busy) return; busy = true;
-    const at = writes;
-    try {
-      const got = await call('duel_load', { since: rev });
-      if (at !== writes) return; // something was saved meanwhile: this copy may be older, so wait for the next one
-      if (got.docs) {
-        for (const part of PARTS) S[part] = new Map(got.docs.filter(d => d[0] === part).map(d => [d[1], d[2]]));
-        rev = got.rev;
-      }
-      const first = !S.canSave; S.ready = S.canSave = true; status('Scores are shared');
-      if (got.docs || first) render();
-    } catch (e) { if (e.code !== 'passcode') status(S.ready ? 'Can’t reach the shared scores. What you see may be out of date.' : 'Can’t reach the shared scores yet. Still trying…'); }
-    finally { busy = false; }
-  }
-  const write = async (fn, path, body, apply) => { const [part, id] = path.split('/'); writes++; try { await call(fn, { part, id, ...body }); apply(S[part], id); render(); } finally { writes++; } };
-  $('joinform').addEventListener('submit', async e => {
-    e.preventDefault(); pass = $('pass').value; $('joinerr').textContent = '';
-    try { await call('duel_load', { since: -1 }); local.set('duel-pass', pass); $('join').close(); load(); }
-    catch (x) { $('joinerr').textContent = x.code === 'passcode' ? 'That’s not the passcode. Check it with your group.' : 'Couldn’t check that. Try again in a moment.'; }
-  });
-  load();
-  setInterval(() => { if (!document.hidden) load(); }, 15000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
-  return {
-    put: (path, v) => write('duel_put', path, { data: v }, (m, id) => m.set(id, v)),
-    del: path => write('duel_delete', path, {}, (m, id) => m.delete(id)),
-  };
 }
 function browserStore() {
   let data = {}; try { data = JSON.parse(local.get('duel-data')) || {}; } catch {}
@@ -76,7 +36,7 @@ function browserStore() {
 }
 const status = t => { $('status').textContent = t; };
 const why = e => e?.code === 'invalid_argument' ? 'You can view this page but not save to it. Ask its owner to invite you as an Editor.'
-  : e?.code === 'passcode' ? 'Enter your group’s passcode first.' : ['quota_exceeded', 'full'].includes(e?.code) ? 'The score database is full. Delete some old days first.' : 'That didn’t save. Check your connection and try again.';
+  : e?.code === 'quota_exceeded' ? 'The score database is full. Delete some old days first.' : 'That didn’t save. Check your connection and try again.';
 
 /* ---------- data ---------- */
 const DEMO = { a: 'Robin', b: 'Sam', c: 'Kit' };
@@ -455,8 +415,6 @@ async function start(d) {
     for (const k of ['range', 'by']) document.querySelector(`[name=${k}][value="${d[k]}"]`).checked = true;
     if (d.wording) { suggest(); $('wordbox').showModal(); } if (d.roster) openPlayers(d.roster);
   }
-  const shared = globalThis.DUEL_CONFIG;
-  if (!window.claude?.use && shared?.url && shared.key) { store = supabaseStore(shared); return; }
   if (!window.claude?.use) { store = browserStore(); return render(); }
   const db = await window.claude.use('db');
   if (!db) return status('Sign in to Claude to load your shared scores.');

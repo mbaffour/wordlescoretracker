@@ -15,31 +15,16 @@ A Wordle score tracker for two to eight friends. Paste your Wordle share text ea
 |---|---|
 | `logic.js` | Parsing, scoring and insights. No DOM, covered by `test/` |
 | `app.js` | Storage, rendering and events |
-| `config.js` | The Supabase project to use |
-| `supabase/setup.sql` | Creates the database |
 | `index.html`, `style.css` | The page |
 
-## Put it online with GitHub Pages and Supabase
+## Put it online with GitHub Pages
 
-1. Merge the code into `main`. In the repo, open **Settings → Pages**, choose **Deploy from a branch**, then `main` and `/ (root)`.
-2. Create a free project at [supabase.com](https://supabase.com). Open its **SQL Editor**, paste all of `supabase/setup.sql` and press **Run**.
-3. Copy the project URL and the **publishable** key into `config.js` and commit. Never use the secret or `service_role` key: this repo and the page are public.
-
-Every change merged into `main` then updates the site within a few minutes. Scores are not affected.
-
-**Who can change scores:** anyone who finds the page, unless you set a passcode. To require one, run this in the SQL Editor:
-
-    select duel_private.set_passcode('four words you all know');
-
-Each player enters it once per device. Run it with `null` to remove it.
-
-Supabase pauses free projects that go a week with too little activity. Scores are kept, and you can resume it from the dashboard.
+Merge the code into `main`. In the repo, open **Settings → Pages**, choose **Deploy from a branch**, then `main` and `/ (root)`. Every change merged into `main` then updates the site within a few minutes.
 
 ## Where scores live
 
-- **With `config.js` filled in:** in your Supabase project. Other players' changes appear within about 15 seconds.
-- **With `config.js` empty:** in each visitor's own browser, not shared.
-- **As a Claude artifact:** in the artifact's own database, whatever `config.js` says.
+- **On GitHub Pages, or opened locally:** in that browser only. Scores are not shared between people or devices, and clearing the browser's site data deletes them.
+- **As a Claude artifact:** in the artifact's own database, synced live between everyone who can open it.
 
 ## Test
 
