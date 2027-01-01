@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Wordle duel</title>
+<meta name="claude:search" content="A Wordle score tracker for a group of friends. Players paste their daily results, earn a point for each solve and are ranked by points, attempts or days won. Shows a colourful scoreboard with today's tile grids, a race chart, streaks and weekday records, a full editable history, and a shelf of past answers to star, tag and search.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;700&family=Roboto+Slab:wght@800&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="band">
+  <div class="bar">
+    <p id="status" role="status">Loading scores…</p>
+    <div class="tools">
+      <fieldset class="seg" id="me"><legend>I am</legend></fieldset>
+      <button id="rename" class="quiet">Players</button>
+    </div>
+  </div>
+  <h1 id="headline">Wordle duel</h1>
+  <p id="sub">Get the word, get a point.</p>
+  <p id="demobar" hidden>These are made-up sample scores. Nothing here is saved. <button id="demo-off">Back to our scores</button></p>
+</header>
+
+<section id="hero" aria-label="Scoreboard"></section>
+
+<section class="band" id="log">
+  <form id="form">
+    <h2>Add a score</h2>
+    <fieldset class="seg big" id="who"><legend>Whose score</legend></fieldset>
+    <div class="two">
+      <div>
+        <label for="paste">Paste from Wordle’s Share button</label>
+        <textarea id="paste" rows="7" placeholder="Wordle 1,234 4/6&#10;&#10;⬛🟨⬛⬛⬛&#10;…"></textarea>
+        <small>Catching up? Paste several days at once.</small>
+      </div>
+      <div>
+        <fieldset id="keys"><legend>Or tap the number of guesses</legend></fieldset>
+        <div class="row">
+          <div><label for="day">Day</label>
+            <select id="day"><option value="0">Today</option><option value="1">Yesterday</option><option value="pick">Another day</option></select></div>
+          <div id="datebox" hidden><label for="date">Date</label><input type="date" id="date" min="2021-06-19"></div>
+          <label class="check"><input type="checkbox" id="hard"> Hard mode</label>
+        </div>
+        <div class="row">
+          <div class="wordbox"><label for="word">The word (optional)</label>
+          <input id="word" class="caps" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+          <div class="grow"><label for="note">Trash talk (optional)</label>
+          <input id="note" maxlength="120" autocomplete="off" placeholder="Read it and weep"></div>
+        </div>
+      </div>
+    </div>
+    <div class="save"><button class="go" id="save" disabled>Save score</button><p id="preview" aria-live="polite">Paste a result or tap a number.</p></div>
+  </form>
+</section>
+
+<section class="band alt" id="insights">
+  <div class="head"><h2>How the rivalry is going</h2>
+    <fieldset class="seg" id="range"><legend class="vh">Time range</legend>
+      <label><input type="radio" name="range" value="all" id="r-all" checked><span>All time</span></label>
+      <label><input type="radio" name="range" value="month" id="r-month"><span>This month</span></label>
+      <label><input type="radio" name="range" value="30" id="r-30"><span>30 days</span></label>
+      <label><input type="radio" name="range" value="7" id="r-7"><span>7 days</span></label>
+    </fieldset></div>
+  <div id="empty" hidden><p id="emptytext"></p><button id="demo-on">See it with sample scores</button></div>
+  <div id="charts">
+    <div><div class="head tight"><h3>Ranking</h3>
+      <fieldset class="seg" id="by"><legend class="vh">Rank by</legend>
+        <label><input type="radio" name="by" value="points" id="by-points" checked><span>Points</span></label>
+        <label><input type="radio" name="by" value="avg" id="by-avg"><span>Fewest attempts</span></label>
+        <label><input type="radio" name="by" value="wins" id="by-wins"><span>Days won</span></label>
+      </fieldset></div>
+      <p id="rule" class="soft"></p>
+      <div class="scroll" tabindex="0" role="region" aria-label="Ranking table"><table id="rank"></table></div></div>
+    <figure id="racefig"><figcaption><h3 id="racetitle"></h3><p id="racesub"></p></figcaption><div class="legend"></div>
+      <div id="race" tabindex="0" role="img"></div></figure>
+    <ul id="facts"></ul>
+    <div class="two">
+      <figure><figcaption><h3>Attempts needed</h3><p>Tap a row to see those days in the history</p></figcaption><div class="legend"></div><div id="dist"></div></figure>
+      <figure><figcaption><h3>Days won by weekday</h3><p>The grey part is days with first place shared</p></figcaption><div class="legend"></div><div id="week"></div></figure>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="words">
+  <div class="head"><h2>The word shelf</h2><button id="addword">Add a word</button></div>
+  <p id="wordsub" class="soft"></p>
+  <div class="row" id="wordtools">
+    <div class="grow"><label for="find">Search words, tags and notes</label><input id="find" type="search" autocomplete="off"></div>
+    <div><label for="sort">Sort</label><select id="sort"><option value="new">Newest</option><option value="az">A to Z</option><option value="hard">Hardest for us</option><option value="easy">Easiest for us</option></select></div>
+  </div>
+  <div id="tags" role="group" aria-label="Filter words"></div>
+  <ul id="shelf"></ul>
+  <button id="morewords" hidden>Show more words</button>
+</section>
+
+<section class="band alt" id="history">
+  <div class="head"><h2>Every day so far</h2>
+    <div class="tools"><label for="show" class="vh">Show</label>
+      <select id="show"></select>
+      <button id="copy" class="quiet">Copy scoreboard</button><button id="csv" class="quiet">Copy as CSV</button></div></div>
+  <div id="days"></div>
+  <button id="more" hidden>Show older days</button>
+</section>
+
+<dialog id="names" aria-labelledby="names-h"><form id="namesform">
+  <h2 id="names-h">Who’s playing?</h2>
+  <div id="namerows"></div>
+  <button type="button" id="addplayer">Add a player</button>
+  <div id="benched"></div>
+  <p id="nameerr" class="err" role="alert"></p>
+  <div class="save"><button class="go">Save players</button><button type="button" data-close>Cancel</button></div>
+</form></dialog>
+<dialog id="wordbox" aria-labelledby="wordbox-h"><form id="wordform">
+  <h2 id="wordbox-h">Word of the day</h2>
+  <label for="w-date">Day</label><input type="date" id="w-date" min="2021-06-19" required>
+  <label for="w-word">Word</label><input id="w-word" class="caps" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+  <label class="check"><input type="checkbox" id="w-star"> Favourite</label>
+  <label for="w-tags">Tags, separated by commas</label><input id="w-tags" maxlength="120" autocomplete="off" placeholder="nasty, double letter">
+  <div id="suggest"></div>
+  <label for="w-note">Note</label><input id="w-note" maxlength="160" autocomplete="off" placeholder="Nobody uses this word">
+  <p id="worderr" class="err" role="alert"></p>
+  <div class="save"><button class="go">Save word</button><button type="button" data-close>Cancel</button></div>
+</form></dialog>
+<div id="tip" hidden></div>
+<div id="toast" role="status" hidden><span></span><button id="undo">Undo</button></div>
+<script src="logic.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

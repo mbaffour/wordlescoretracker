@@ -1,0 +1,424 @@
+{
+const L = Logic, $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? '' : 's'}`;
+const ordinal = n => n + (['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || 'th');
+const local = { // one viewer's conveniences only
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+};
+const S = { results: new Map(), players: new Map(), words: new Map(), me: local.get('duel-me'), ready: false, canSave: false, demo: null,
+  guess: null, range: 'all', by: 'points', show: 'all', limit: 20, open: new Set(), heroKey: '', undo: null, tag: '', wordLimit: 24, editing: null };
+const PARTS = ['results', 'players', 'words'];
+let store = null, saving = false;
+
+/* ---------- storage: the artifact's shared database, or this browser when run on its own ---------- */
+function dbStore(db) {
+  const late = setTimeout(() => status('Can’t reach the shared scores yet. Still trying…'), 10000), got = new Set();
+  const fail = () => { clearTimeout(late); S.canSave = false; status('Lost the connection to your shared scores. Reopen the page to reconnect.'); form(); };
+  for (const part of PARTS) db.collection(part).onSnapshot(q => {
+    S[part] = new Map(q.docs.map(d => [d.id, d.data()]));
+    if (!q.metadata.fromCache) got.add(part);
+    if (got.size === PARTS.length && !S.ready) { clearTimeout(late); S.canSave = S.ready = true; status('Scores are shared live'); }
+    render();
+  }, fail);
+  return { put: (path, v) => db.doc(path).set(v), del: path => db.doc(path).delete() };
+}
+function browserStore() {
+  let data = {}; try { data = JSON.parse(local.get('duel-data')) || {}; } catch {}
+  for (const part of PARTS) S[part] = new Map(Object.entries(data[part] || {}));
+  S.ready = S.canSave = true; status('Saved in this browser only');
+  const save = () => { local.set('duel-data', JSON.stringify(Object.fromEntries(PARTS.map(p => [p, Object.fromEntries(S[p])])))); render(); };
+  return {
+    put: async (path, v) => { const [part, k] = path.split('/'); S[part].set(k, v); save(); },
+    del: async path => { const [part, k] = path.split('/'); S[part].delete(k); save(); },
+  };
+}
+const status = t => { $('status').textContent = t; };
+const why = e => e?.code === 'invalid_argument' ? 'You can view this page but not save to it. Ask its owner to invite you as an Editor.'
+  : e?.code === 'quota_exceeded' ? 'The score database is full. Delete some old days first.' : 'That didn’t save. Check your connection and try again.';
+
+/* ---------- data ---------- */
+const DEMO = { a: 'Robin', b: 'Sam', c: 'Kit' };
+const nameOf = v => (v && typeof v.name === 'string' ? v.name.trim().slice(0, 16) : '');
+const ids = () => { // who is playing now; two open seats until names are added
+  if (S.demo) return Object.keys(DEMO);
+  const on = L.IDS.filter(p => nameOf(S.players.get(p)) && !S.players.get(p).out);
+  return on.length ? on : ['a', 'b'];
+};
+const names = () => S.demo ? DEMO : Object.fromEntries(L.IDS.map((p, i) => [p, nameOf(S.players.get(p)) || `Player ${i + 1}`]));
+const meNow = () => (S.demo ? 'a' : ids().includes(S.me) ? S.me : null);
+const rawDays = () => L.toDays((S.demo ? S.demo.results : S.results).values(), ids(), (S.demo ? S.demo.words : S.words).values());
+const allDays = () => L.seal(rawDays(), meNow(), L.todayPuzzle(), ids());
+const played = d => Object.keys(d.r).length > 0;
+function inRange(days) {
+  const t = L.todayPuzzle();
+  if (S.range === 'all') return days;
+  if (S.range === 'month') { const m = L.isoDate(t).slice(0, 7); return days.filter(d => L.isoDate(d.n).startsWith(m)); }
+  return days.filter(d => d.n > t - +S.range);
+}
+function sample() {
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const t = L.todayPuzzle(), results = new Map(), words = new Map(), skill = { a: -.05, b: .02, c: .09 };
+  for (let n = t - 47; n <= t; n++) for (const p of Object.keys(DEMO)) {
+    if (n !== t && (rnd() < .06 || (p === 'c' && n < t - 30))) continue;
+    const x = Math.max(0, rnd() + skill[p]), guesses = x < .05 ? 2 : x < .29 ? 3 : x < .64 ? 4 : x < .85 ? 5 : x < .96 ? 6 : 7;
+    const grid = Array.from({ length: Math.min(guesses, 6) }, (_, i) => guesses < 7 && i === guesses - 1 ? '22222'
+      : Array.from({ length: 5 }, (_, c) => { const v = rnd() * (1.1 + i * .35); return c === i % 5 ? (v > 1 ? 1 : 0) : v < .62 ? 0 : v < .95 ? 1 : 2; }).join(''));
+    results.set(`${n}-${p}`, { puzzle: n, player: p, guesses, hard: p === 'b' && rnd() < .4, grid, note: '' });
+  }
+  [['PLUMB', ['silent letter'], 'The B got everyone', 1], ['OTTER', ['double letter'], '', 1], ['GLYPH', ['no vowels', 'nasty'], ''], ['MANGO', [], ''], ['KNACK', ['nasty', 'silent letter'], 'Two Ks and a silent one'], ['BERRY', ['double letter'], '']]
+    .forEach(([word, tags, note, star], i) => words.set(String(t - i), { puzzle: t - i, word, tags, note, star: !!star }));
+  return { results, words };
+}
+
+/* ---------- render ---------- */
+const tiles = rows => `<div class="board" aria-hidden="true">${rows.flatMap(r => [...r]).map((c, i) => `<span class="t c${c}" style="--i:${i}"></span>`).join('')}</div>`;
+const letters = (w, say = false) => `<div class="board" ${say ? `role="img" aria-label="${w}"` : 'aria-hidden="true"'}>${[...w].map((c, i) => `<span class="t" style="--i:${i}">${c}</span>`).join('')}</div>`;
+const radios = (box, group, list, n, now) => { // rebuild only when the players change, so focus survives
+  const html = list.map(p => `<label><input type="radio" name="${group}" value="${p}" id="${group}-${p}"><span>${esc(n[p])}</span></label>`).join('');
+  if (box.dataset.k !== html) { box.querySelectorAll('label').forEach(e => e.remove()); box.insertAdjacentHTML('beforeend', html); box.dataset.k = html; }
+  box.querySelectorAll('input').forEach(i => { i.checked = i.value === now; });
+};
+const whoNow = () => document.querySelector('[name=who]:checked')?.value || null;
+
+function render() {
+  const n = names(), list = ids(), days = allDays(), all = L.summarise(days, list), today = L.todayPuzzle(), who = whoNow();
+  radios($('me'), 'me', list, n, meNow()); $('me').disabled = !!S.demo;
+  radios($('who'), 'who', list, n, list.includes(who) ? who : meNow() || list[0]);
+  const top = L.ranking(all, 'points'), first = top.filter(x => x.rank === 1), gap = top.length > 1 ? all.p[top[0].id].points - all.p[top[1].id].points : 0;
+  $('headline').textContent = !all.played.length ? 'Wordle duel' : first.length > 1 ? 'Dead level at the top'
+    : gap || top.length < 2 ? `${n[top[0].id]} leads${gap ? ` by ${plural(gap, 'point')}` : ''}` : `${n[top[0].id]} leads on attempts`;
+  $('sub').textContent = S.ready && !S.demo && !S.players.size ? 'Start with Players to add your names, then paste today’s result.'
+    : all.played.length && !gap && first.length === 1 && top.length > 1 ? `Level with ${n[top[1].id]} on points, but needing fewer attempts.` : 'Get the word, get a point. Rankings also track who needs the fewest attempts.';
+  $('demobar').hidden = !S.demo;
+  hero(n, list, all, days.find(d => d.n === today), today);
+  insightsView(n, L.summarise(inRange(days), list));
+  wordsView(days);
+  history(n, list, days);
+  form();
+}
+
+function hero(n, list, all, day, today) {
+  const win = day && L.winner(day), pl = day ? L.places(day) : {}, field = Object.keys(pl).length;
+  const html = list.map(p => {
+    const r = day?.r[p], sealed = day?.sealed.includes(p), s = all.p[p];
+    const got = r ? `${L.label(r.guesses)}/6${field > 1 ? `, ${win !== p && pl[p] === 1 ? 'tied ' : ''}${ordinal(pl[p])}` : ''}` : sealed ? 'Sealed' : 'Not in yet';
+    return `<div class="side p${p}"><h2>${esc(n[p])}</h2><div class="score">${s.points}</div><p class="lab">${s.points === 1 ? 'point' : 'points'}, ${plural(s.wins, 'day')} won</p>
+      <p class="got">${got}</p>${r ? (r.grid ? tiles(r.grid) : letters(r.guesses === 7 ? 'OUCH!' : 'DONE!')) : letters(sealed ? 'SHHHH' : 'READY')}${r?.note ? `<q>${esc(r.note)}</q>` : ''}${sealed ? `<p class="tap">${meNow() ? 'Add your score to reveal it' : 'Choose who you are, above'}</p>` : ''}</div>`;
+  }).join('') + `<p id="when">Wordle ${today.toLocaleString()}, ${esc(L.fmtDate(today, { weekday: 'long', day: 'numeric', month: 'long' }))}${day?.word ? `: the word was ${day.word.word}` : ''}</p>`;
+  if (html === S.heroKey) return;
+  const h = $('hero'), duo = list.length === 2; S.heroKey = html; h.innerHTML = html;
+  h.classList.toggle('duo', duo);
+  if (duo) {
+    const gap = all.p[list[0]].points - all.p[list[1]].points || (all.p[list[0]].wins - all.p[list[1]].wins) / 2;
+    h.style.setProperty('--split', Math.min(58, Math.max(42, 50 + gap * 1.5)) + '%');
+    h.style.setProperty('--l', getComputedStyle(h.children[0]).getPropertyValue('--fill')); h.style.setProperty('--r', getComputedStyle(h.children[1]).getPropertyValue('--fill'));
+  }
+  h.classList.remove('fresh'); void h.offsetWidth; h.classList.add('fresh');
+}
+
+const MEASURE = {
+  points: { rule: 'One point for every word you get, none for a miss. Equal points are split by fewest attempts.', title: 'The race for points', sub: 'Points behind the leader, day by day' },
+  avg: { rule: `Average attempts per day, lowest first. A miss counts as 7. You’re ranked after ${L.MIN_DAYS} days.`, title: 'Who needs fewer attempts', sub: 'Average attempts so far. Higher on the chart is better' },
+  wins: { rule: 'A day is won by using the fewest attempts when at least two of you play. Shared first places don’t count.', title: 'The race for days won', sub: 'Days won behind the leader, day by day' },
+};
+let race = null;
+function insightsView(n, s) {
+  const none = !s.played.length, M = MEASURE[S.by], list = s.ids;
+  $('empty').hidden = !none; $('charts').hidden = none; $('demo-on').hidden = !!S.demo || S.results.size > 0;
+  $('emptytext').textContent = S.results.size || S.demo ? 'There are no scores to show in this range yet.' : 'Once scores come in, this fills with rankings, the race for the lead, streaks, best weekdays and more.';
+  if (none) return;
+  document.querySelectorAll('.legend').forEach(l => { l.innerHTML = list.map(p => `<span><i class="key p${p}"></i>${esc(n[p])}</span>`).join(''); });
+  $('rule').textContent = M.rule; $('racetitle').textContent = M.title; $('racesub').textContent = M.sub;
+  const today = L.todayPuzzle(), dec = v => (v == null ? '–' : v.toFixed(2)), pct = v => (v == null ? '–' : Math.round(v * 100) + '%');
+  const cols = [['Points', x => x.points, 'points'], ['Average attempts', x => dec(x.avg), 'avg'], ['Days won', x => x.wins, 'wins'], ['Days played', x => x.played], ['Solved', x => pct(x.solved)], ['Solved in 3 or fewer', x => x.quick],
+    ['Solve streak now', x => (x.last >= today - 1 ? x.run : 0)], ['Best solve streak', x => x.best], ['Best run of wins', x => x.streak], ['Coloured tiles, first guess', x => dec(x.opening)], ['Hard mode days', x => x.hard]];
+  cols.sort((x, y) => (y[2] === S.by) - (x[2] === S.by));
+  $('rank').innerHTML = `<thead><tr><th class="name" scope="col">Player</th>${cols.map(c => `<th scope="col"${c[2] === S.by ? ' aria-sort="' + (S.by === 'avg' ? 'ascending' : 'descending') + '"' : ''}>${c[0]}</th>`).join('')}</tr></thead><tbody>`
+    + L.ranking(s, S.by).map(({ id, rank }) => `<tr><th class="name p${id}" scope="row"><b>${rank ?? '–'}</b><i class="key"></i>${esc(n[id])}</th>${cols.map(c => `<td class="${c[2] === S.by ? 'on' : ''}">${c[1](s.p[id])}</td>`).join('')}</tr>`).join('') + '</tbody>';
+  race = { s, n }; drawRace();
+  $('facts').innerHTML = L.insights(s, n).map(f => `<li class="${f.who ? 'p' + f.who : ''}"><i></i><div><b>${esc(f.title)}</b><p>${esc(f.body)}</p></div></li>`).join('');
+  const max = Math.max(1, ...list.flatMap(p => s.p[p].dist));
+  $('dist').innerHTML = [1, 2, 3, 4, 5, 6, 7].map(g => `<button class="d" data-g="${g}" aria-pressed="${S.show === 'g' + g}" aria-label="${g === 7 ? 'Missed' : plural(g, 'guess').replace('guesss', 'guesses')}: ${list.map(p => `${esc(n[p])} ${s.p[p].dist[g - 1]}`).join(', ')}. Show these days"><b>${L.label(g)}</b><span>${list.map(p => `<span class="p${p}"><i style="width:${86 * s.p[p].dist[g - 1] / max}%"></i>${s.p[p].dist[g - 1]}</span>`).join('')}</span></button>`).join('');
+  const sum = w => list.reduce((t, p) => t + w[p], w.tie), wmax = Math.max(1, ...s.week.map(sum));
+  $('week').innerHTML = s.week.map((w, i) => { const tip = `${list.map(p => `${n[p]} ${w[p]}`).join(', ')}, shared ${w.tie}`;
+    return `<div class="w" tabindex="0" role="img" aria-label="${esc(`${L.WEEKDAYS[i]}: ${tip}`)}" data-tip="${esc(`${L.WEEKDAYS[i]}\n${tip.replaceAll(', ', '\n')}`)}"><span>${L.WEEKDAYS[i]}</span><div>${sum(w) ? [...list, 'tie'].map(k => w[k] ? `<i class="${k === 'tie' ? '' : 'p' + k}" style="width:${100 * w[k] / wmax}%"></i>` : '').join('') : '<i class="none"></i>'}</div></div>`; }).join('');
+}
+
+/* Race chart: the best score is always at the top, whichever measure is chosen. */
+let geo = null, cursor = -1;
+function drawRace() {
+  const box = $('race'), W = box.clientWidth, H = box.clientHeight;
+  if (!W || !race) return;
+  const { s, n } = race, d = s.race, by = S.by, last = d.length - 1, l = 34, r = W - 14, t = 14, b = H - 34;
+  const val = (p, i) => by === 'avg' ? d[i][p].avg : d[i][p][by] - Math.max(...s.ids.map(q => d[i][q][by]));
+  const vals = s.ids.flatMap(p => d.map((_, i) => val(p, i))).filter(v => v != null);
+  const lo = by === 'avg' ? Math.floor(Math.min(...vals)) : Math.min(-2, ...vals), hi = by === 'avg' ? Math.max(Math.floor(Math.min(...vals)) + 1, Math.ceil(Math.max(...vals))) : 0;
+  const x = i => (last ? l + (r - l) * i / last : (l + r) / 2), y = v => by === 'avg' ? t + (v - lo) / (hi - lo) * (b - t) : t + v / lo * (b - t);
+  const step = Math.max(1, Math.ceil((hi - lo) / 4)), ticks = []; for (let k = 0; k <= hi - lo; k += step) ticks.push(by === 'avg' ? lo + k : -k);
+  const path = p => d.reduce((a, _, i) => { const v = val(p, i); return v == null ? a : a + (a ? 'L' : 'M') + x(i).toFixed(1) + ',' + y(v).toFixed(1); }, '');
+  const say = (p, i) => by === 'avg' ? (d[i][p].avg == null ? '–' : d[i][p].avg.toFixed(2)) : d[i][p][by];
+  box.setAttribute('aria-label', `${MEASURE[by].title}. Latest: ${s.ids.map(p => `${n[p]} ${say(p, last)}`).join(', ')}. Use left and right arrow keys to step through days.`);
+  box.innerHTML = `<svg aria-hidden="true">${ticks.map(v => `<line x1="${l}" x2="${r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${l - 8}" y="${y(v) + 4}" text-anchor="end">${v}</text>`).join('')}
+    <line id="hair" y1="${t}" y2="${b}" stroke="var(--ink)" visibility="hidden"/>
+    ${s.ids.map(p => `<path d="${path(p)}" fill="none" stroke="var(--${p})" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`).join('')}
+    ${s.ids.map(p => val(p, last) == null ? '' : `<circle r="5" cx="${x(last)}" cy="${y(val(p, last))}" fill="var(--${p})" stroke="var(--alt)" stroke-width="2"/>`).join('')}
+    <text x="${l}" y="${H - 6}">${esc(L.fmtDate(d[0].n))}</text>${last ? `<text x="${r}" y="${H - 6}" text-anchor="end">${esc(L.fmtDate(d[last].n))}</text>` : ''}</svg>`;
+  geo = { x, l, r, last, say };
+}
+function pointRace(i) {
+  if (!geo) return;
+  cursor = Math.max(0, Math.min(geo.last, i));
+  const { s, n } = race, d = s.race[cursor], x = geo.x(cursor), box = $('race').getBoundingClientRect(), hair = $('hair');
+  hair.setAttribute('x1', x); hair.setAttribute('x2', x); hair.setAttribute('visibility', 'visible');
+  tip(`${L.fmtDate(d.n)}\n${s.ids.map(p => `${n[p]}: ${geo.say(p, cursor)}${d.r[p] ? ` (got ${L.label(d.r[p].guesses)})` : ''}`).join('\n')}`, box.left + x, box.top + 20);
+}
+function leaveRace() { tip(); cursor = -1; $('hair')?.setAttribute('visibility', 'hidden'); }
+function tip(text, x, y) {
+  const t = $('tip'); t.hidden = !text; if (!text) return;
+  t.textContent = text; const w = t.offsetWidth;
+  t.style.left = Math.max(8, Math.min(innerWidth - w - 8, x + 14 + w > innerWidth ? x - w - 14 : x + 14)) + 'px'; t.style.top = Math.max(8, y) + 'px';
+}
+
+/* ---------- word shelf ---------- */
+function wordsView(days) {
+  const avg = d => { const v = Object.values(d.r); return v.length ? v.reduce((t, r) => t + r.guesses, 0) / v.length : null; };
+  const have = days.filter(d => d.word), missing = days.filter(d => played(d) && !d.word && !d.wordSealed).length, hidden = days.some(d => d.wordSealed);
+  $('wordsub').textContent = (have.length ? `${plural(have.length, 'word')} collected.` : 'Keep the answers you’ve played: star the good ones, tag the nasty ones.')
+    + (missing ? ` ${plural(missing, 'day')} without a word.` : '') + (hidden ? ' Today’s is in, and hidden until you play.' : '');
+  $('wordtools').hidden = !have.length; $('addword').disabled = !!S.demo || !S.canSave;
+  const counts = new Map(); have.forEach(d => d.word.tags.forEach(t => { const k = t.toLowerCase(), c = counts.get(k) || { t, n: 0 }; c.n++; counts.set(k, c); }));
+  const tags = [...counts].sort((x, y) => y[1].n - x[1].n || x[0].localeCompare(y[0])), stars = have.filter(d => d.word.star).length;
+  if (S.tag && S.tag !== '*' && !counts.has(S.tag)) S.tag = '';
+  const html = (stars ? `<button data-tag="*" aria-pressed="${S.tag === '*'}">Favourites ${stars}</button>` : '') + tags.map(([k, c]) => `<button data-tag="${esc(k)}" aria-pressed="${S.tag === k}">${esc(c.t)} ${c.n}</button>`).join('');
+  if ($('tags').dataset.k !== html) { const f = document.activeElement?.dataset?.tag; $('tags').innerHTML = html; $('tags').dataset.k = html; if (f) [...$('tags').children].find(b => b.dataset.tag === f)?.focus(); }
+  const q = $('find').value.trim().toLowerCase(), sort = $('sort').value;
+  const list = have.filter(d => (!S.tag || (S.tag === '*' ? d.word.star : d.word.tags.some(t => t.toLowerCase() === S.tag))) && (!q || [d.word.word, d.word.note, ...d.word.tags].join(' ').toLowerCase().includes(q)));
+  const last = sort === 'hard' ? -1 : 99;
+  list.sort((x, y) => sort === 'az' ? x.word.word.localeCompare(y.word.word) : sort === 'new' ? y.n - x.n : ((avg(x) ?? last) - (avg(y) ?? last)) * (sort === 'hard' ? -1 : 1) || y.n - x.n);
+  $('morewords').hidden = list.length <= S.wordLimit;
+  $('shelf').innerHTML = list.slice(0, S.wordLimit).map(d => { const w = d.word, v = avg(d);
+    return `<li class="${w.star ? 'star' : ''}">${letters(w.word, true)}<p>${esc(L.fmtDate(d.n, { day: 'numeric', month: 'short', year: 'numeric' }))}${v ? `, ${v.toFixed(1)} attempts on average` : ''}${w.star ? ', favourite' : ''}</p>
+      ${w.note ? `<p>${esc(w.note)}</p>` : ''}${w.tags.length ? `<p>${w.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</p>` : ''}${S.demo ? '' : `<div class="tools"><button class="quiet" data-star="${d.n}">${w.star ? 'Unstar' : 'Star'}</button><button class="quiet" data-word="${d.n}">Edit</button><button class="quiet" data-drop="${d.n}">Delete</button></div>`}</li>`; }).join('')
+    || (have.length ? '<li>No words match that.</li>' : '');
+}
+function openWord(puzzle) {
+  const day = allDays().find(d => d.n === puzzle), w = day?.word;
+  $('w-date').max = L.isoDate(L.todayPuzzle()); $('w-date').value = L.isoDate(puzzle); $('w-word').value = w?.word || ''; $('w-star').checked = !!w?.star;
+  $('w-tags').value = w?.tags.join(', ') || ''; $('w-note').value = w?.note || ''; S.editing = w ? puzzle : null; $('worderr').textContent = ''; suggest();
+  if (!$('wordbox').open) $('wordbox').showModal();
+}
+function suggest() { // tags already in use, then a few starters
+  const used = L.parseTags($('w-tags').value).map(t => t.toLowerCase()), all = new Map();
+  [...allDays().flatMap(d => d.word?.tags || []), 'nasty', 'double letter', 'never heard of it', 'lovely'].forEach(t => { const k = t.toLowerCase(); if (!used.includes(k) && !all.has(k)) all.set(k, t); });
+  $('suggest').innerHTML = [...all.values()].slice(0, 6).map(t => `<button type="button" data-t="${esc(t)}">${esc(t)}</button>`).join('');
+}
+
+/* ---------- history ---------- */
+function history(n, list, days) {
+  const opts = [['all', 'All days'], ...list.map(p => ['p' + p, `${n[p]} won`]), ['tie', 'First place shared'], ['wait', 'Missing a score'], ['noword', 'Missing the word'], ...[1, 2, 3, 4, 5, 6, 7].map(g => ['g' + g, g === 7 ? 'Someone missed (X)' : `Someone got ${g}`])];
+  if (!opts.some(o => o[0] === S.show)) S.show = 'all';
+  const html = opts.map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join('');
+  if ($('show').dataset.k !== html) { $('show').innerHTML = html; $('show').dataset.k = html; }
+  $('show').value = S.show;
+  const match = d => { const f = S.show; return f === 'all' || (f === 'wait' ? list.some(p => !d.r[p]) : f === 'noword' ? !d.word : f === 'tie' ? L.winner(d) === 'tie' : f[0] === 'g' ? list.some(p => d.r[p]?.guesses === +f[1]) : L.winner(d) === f[1]); };
+  const rows = days.filter(match).reverse();
+  $('more').hidden = rows.length <= S.limit;
+  const act = document.activeElement?.closest?.('#days details')?.dataset.n;
+  $('days').innerHTML = rows.slice(0, S.limit).map(d => {
+    const w = L.winner(d), pl = L.places(d), res = w === 'tie' ? 'First shared' : w ? `${esc(n[w])} won` : d.sealed.length ? 'Sealed' : played(d) ? 'No contest' : 'No scores';
+    const face = p => (d.r[p] ? L.label(d.r[p].guesses) : d.sealed.includes(p) ? '?' : '–');
+    const side = p => { const r = d.r[p], k = `${d.n}-${p}`; return `<div><b>${esc(n[p])}</b>${r ? ` ${L.label(r.guesses)}/6${Object.keys(pl).length > 1 ? `, ${ordinal(pl[p])}` : ''}${r.hard ? ', hard mode' : ''}${r.grid ? tiles(r.grid) : '<br><small>No tile grid saved</small>'}${r.note ? `<p><q>${esc(r.note)}</q></p>` : ''}${S.demo ? '' : `<div class="tools"><button class="quiet" data-edit="${k}">Edit</button><button class="quiet" data-del="${k}">Delete</button></div>`}`
+      : d.sealed.includes(p) ? '<br><small>Sealed until you play</small>' : `<br><small>No score</small>${S.demo ? '' : `<br><button class="quiet" data-edit="${k}">Add it</button>`}`}</div>`; };
+    return `<details data-n="${d.n}" ${S.open.has(d.n) ? 'open' : ''}><summary><span>${esc(L.fmtDate(d.n, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }))}<small>${d.word ? `<span class="word">${d.word.word}</span>` : `Wordle ${d.n.toLocaleString()}${d.wordSealed ? ', word hidden' : ''}`}</small></span>
+      <span class="chips">${list.map(p => `<span class="p${p} ${w === p ? 'win' : ''}"><b>${face(p)}</b><em>${esc(n[p])}</em></span>`).join('')}</span><span>${res}</span></summary>
+      <div class="open">${list.map(side).join('')}${S.demo || d.wordSealed ? '' : `<div class="tools"><button class="quiet" data-word="${d.n}">${d.word ? `Edit the word ${d.word.word}` : 'Add the word'}</button></div>`}</div></details>`;
+  }).join('') || `<p class="none-yet">${days.length ? 'No days match that.' : 'No scores yet. Add the first one above.'}</p>`;
+  if (act) $('days').querySelector(`[data-n="${act}"] summary`)?.focus({ preventScroll: true });
+}
+
+/* ---------- adding scores ---------- */
+function draft() {
+  const text = $('paste').value.trim(), today = L.todayPuzzle(), note = $('note').value.trim(), player = whoNow(), typed = $('word').value.trim(), word = L.asWord(typed);
+  let list;
+  if (text) {
+    list = L.parseShares(text);
+    if (!list.length) return { error: 'I can’t find a Wordle result in that. It should include a line like “Wordle 1,234 4/6”.' };
+    list = [...new Map(list.map(r => [r.puzzle, r])).values()].sort((x, y) => x.puzzle - y.puzzle);
+  } else if (S.guess) {
+    const v = $('day').value; let puzzle = today - +v;
+    if (v === 'pick') { if (!$('date').value) return { error: 'Choose the date.' }; puzzle = L.toPuzzle(...$('date').value.split('-').map(Number)); }
+    const old = S.results.get(`${puzzle}-${player}`); // correcting hard mode or a note keeps the tile grid
+    list = [{ puzzle, guesses: S.guess, hard: $('hard').checked, grid: old?.guesses === S.guess ? old.grid || null : null }];
+  } else return { error: '' };
+  const bad = list.find(r => r.puzzle > today + 1 || r.puzzle < 0);
+  if (bad) return { error: `Wordle ${bad.puzzle.toLocaleString()} hasn’t happened yet. Check the number or date.` };
+  if (typed && !word) return { error: 'The word needs five letters, A to Z.' };
+  const newest = list.at(-1).puzzle;
+  return { player, word, newest, list: list.map(r => ({ ...r, player, note: r.puzzle === newest ? note : '', at: Date.now() })) };
+}
+const keyOf = r => `${r.puzzle}-${r.player}`;
+function form() {
+  const d = draft(), n = names();
+  document.querySelectorAll('#keys button').forEach(b => b.setAttribute('aria-pressed', !$('paste').value.trim() && +b.value === S.guess));
+  $('datebox').hidden = $('day').value !== 'pick'; $('date').max = L.isoDate(L.todayPuzzle());
+  $('save').disabled = !!S.demo || !S.canSave || saving || !d.list;
+  $('save').textContent = d.list?.length > 1 ? `Save ${d.list.length} scores` : 'Save score';
+  $('rename').disabled = !!S.demo || !S.canSave;
+  if (!d.list) return void ($('preview').textContent = S.demo ? 'Leave the sample scores to add your own.' : d.error || 'Paste a result or tap a number.');
+  const swaps = d.list.filter(r => S.results.has(keyOf(r))).length, old = L.cleanWord(S.words.get(String(d.newest)));
+  const hid = allDays().find(x => x.n === d.newest), sealed = swaps && hid?.sealed.includes(d.player);
+  $('preview').textContent = (d.list.length > 1 ? `${d.list.length} days for ${n[d.player]}, ${L.fmtDate(d.list[0].puzzle)} to ${L.fmtDate(d.newest)}.`
+    : `${n[d.player]}: ${L.label(d.list[0].guesses)}/6 on ${L.fmtDate(d.newest)}, Wordle ${d.newest.toLocaleString()}.`)
+    + (sealed ? ' This replaces a score that’s still sealed.' : swaps ? ` Replaces ${swaps === 1 ? 'the score' : swaps + ' scores'} already saved.` : '')
+    + (d.word && d.list.length > 1 ? ` ${d.word} goes with ${L.fmtDate(d.newest)}.` : '') + (d.word && old && old.word !== d.word ? (hid?.wordSealed ? ' This replaces a word that’s still hidden.' : ` ${d.word} replaces ${old.word}.`) : '');
+}
+// Applies a list of changes [path, value or null], and offers to undo them.
+async function change(list, text, undoable = true) {
+  if (saving || !S.canSave) return false;
+  saving = true; form();
+  const before = [], back = () => change([...before].reverse(), 'Undone.', false);
+  try {
+    for (const [path, v] of list) { const [part, k] = path.split('/'), old = S[part].get(k) || null; await (v ? store.put(path, v) : store.del(path)); before.push([path, old]); }
+    toast(text, undoable ? back : null); return true;
+  } catch (e) {
+    toast(before.length ? `${before.length} of ${list.length} changes saved. ${why(e)}` : why(e), before.length ? back : null); return false;
+  } finally { saving = false; form(); }
+}
+function verdict(r) {
+  const d = allDays().find(x => x.n === r.puzzle), n = names(); if (!d?.r[r.player]) return 'Saved. It stays sealed until you play.';
+  const point = r.guesses === L.FAIL ? 'no point this time' : `a point for ${n[r.player]}`, left = ids().filter(p => !d.r[p]), w = L.winner(d);
+  return `Saved: ${point}.${w === 'tie' ? ' First place is shared.' : w ? ` ${n[w]} ${left.length ? 'is ahead' : 'wins the day'}.` : ''}${left.length && r.puzzle >= L.todayPuzzle() ? ` Waiting for ${left.length > 2 ? left.length + ' more' : left.map(p => n[p]).join(' and ')}.` : ''}`;
+}
+let toastTimer;
+function toast(text, undo) {
+  const t = $('toast'); t.firstElementChild.textContent = text; S.undo = undo || null; $('undo').hidden = !undo; t.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 8000);
+}
+function setMe(p) { S.me = p; local.set('duel-me', p); const w = $('who-' + p); if (w) w.checked = true; }
+async function copy(text, done) { try { await navigator.clipboard.writeText(text); toast(done); } catch { toast('Your browser blocked copying.'); } }
+
+/* ---------- players ---------- */
+let roster = []; // [{id, name, out}] while the dialog is open
+function openPlayers(kept) {
+  roster = kept || L.IDS.filter(p => S.players.has(p)).map(id => ({ id, name: nameOf(S.players.get(id)), out: !!S.players.get(id).out }));
+  while (roster.length < 2) roster.push({ id: L.IDS.find(p => !roster.some(x => x.id === p)), name: '', out: false });
+  $('nameerr').textContent = ''; drawRoster(); if (!$('names').open) $('names').showModal();
+}
+function drawRoster() {
+  const on = roster.filter(x => !x.out), off = roster.filter(x => x.out);
+  $('namerows').innerHTML = on.map((x, i) => `<div class="pl p${x.id}"><i class="key"></i><input id="name-${x.id}" data-id="${x.id}" maxlength="16" autocomplete="off" aria-label="Player ${i + 1} name" placeholder="Player ${i + 1}" value="${esc(x.name)}">${on.length > 1 ? `<button type="button" class="quiet" data-bench="${x.id}">Remove</button>` : ''}</div>`).join('');
+  $('benched').innerHTML = off.length ? `<p class="soft">Removed. Their scores are kept but not shown.</p>${off.map(x => `<div class="pl p${x.id}"><i class="key"></i><span class="grow">${esc(x.name)}</span><button type="button" class="quiet" data-back="${x.id}">Bring back</button></div>`).join('')}` : '';
+  $('addplayer').hidden = roster.length >= L.IDS.length;
+}
+const readRoster = () => $('namerows').querySelectorAll('input').forEach(i => { roster.find(x => x.id === i.dataset.id).name = i.value; });
+
+/* ---------- events ---------- */
+$('keys').insertAdjacentHTML('beforeend', [1, 2, 3, 4, 5, 6, 7].map(g => `<button type="button" value="${g}" aria-label="${g === 7 ? 'X, didn’t get it' : g}">${L.label(g)}</button>`).join(''));
+$('keys').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.guess = +b.value; $('paste').value = ''; form(); });
+$('form').addEventListener('input', form);
+$('form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const d = draft(); if (!d.list || S.demo || !S.canSave) return;
+  if (!meNow()) setMe(d.player);
+  const list = d.list.map(r => ['results/' + keyOf(r), r]), old = L.cleanWord(S.words.get(String(d.newest)));
+  if (d.word && old?.word !== d.word) list.push(['words/' + d.newest, { star: false, tags: [], note: '', ...old, puzzle: d.newest, word: d.word }]);
+  if (await change(list, 'Saved.')) {
+    $('paste').value = $('note').value = $('date').value = $('word').value = ''; S.guess = null; $('day').value = '0'; $('hard').checked = false; if (meNow()) $('who-' + meNow()).checked = true;
+    render(); $('toast').firstElementChild.textContent = d.list.length > 1 ? `Saved ${d.list.length} scores.` : verdict(d.list[0]);
+    if (d.newest === L.todayPuzzle()) $('hero').scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
+  }
+});
+$('me').addEventListener('change', e => { setMe(e.target.value); render(); });
+$('range').addEventListener('change', e => { S.range = e.target.value; render(); });
+$('by').addEventListener('change', e => { S.by = e.target.value; render(); });
+$('show').addEventListener('change', e => { S.show = e.target.value; S.limit = 20; render(); });
+$('dist').addEventListener('click', e => { const b = e.target.closest('.d'); if (!b) return; const v = 'g' + b.dataset.g, on = S.show !== v; S.show = on ? v : 'all'; S.limit = 20; render(); if (on) $('history').scrollIntoView(); });
+$('more').addEventListener('click', () => { S.limit += 30; render(); });
+$('days').addEventListener('toggle', e => { const n = +e.target.dataset.n; e.target.open ? S.open.add(n) : S.open.delete(n); }, true);
+$('days').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.word) return openWord(+b.dataset.word);
+  const key = b.dataset.edit || b.dataset.del, [n, p] = key.split('-');
+  if (b.dataset.del) { change([['results/' + key, null]], `Deleted ${names()[p]}’s score for ${L.fmtDate(+n)}.`); return; }
+  const r = L.clean(S.results.get(key));
+  $('who-' + p).checked = true; $('paste').value = $('word').value = ''; S.guess = r?.guesses || null; $('hard').checked = !!r?.hard; $('note').value = r?.note || '';
+  $('day').value = 'pick'; $('date').value = L.isoDate(+n); form(); $('log').scrollIntoView(); $('keys').querySelector('button').focus({ preventScroll: true });
+});
+$('undo').addEventListener('click', () => { const u = S.undo; $('toast').hidden = true; u?.(); });
+document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
+
+$('rename').addEventListener('click', () => openPlayers());
+$('addplayer').addEventListener('click', () => { readRoster(); const id = L.IDS.find(p => !roster.some(x => x.id === p)); roster.push({ id, name: '', out: false }); drawRoster(); $('name-' + id).focus(); });
+$('names').addEventListener('click', e => { const b = e.target.closest('[data-bench],[data-back]'); if (!b) return; readRoster();
+  const x = roster.find(y => y.id === (b.dataset.bench || b.dataset.back)); if (b.dataset.back) x.out = false; else if (S.players.has(x.id)) { x.out = true; x.name = x.name.trim() || nameOf(S.players.get(x.id)); } else roster = roster.filter(y => y !== x); drawRoster(); });
+$('namesform').addEventListener('submit', async e => {
+  e.preventDefault(); readRoster(); roster.forEach(x => { x.name = x.name.trim(); });
+  const on = roster.filter(x => !x.out).map(x => x.name.toLowerCase());
+  if (on.some(x => !x)) return void ($('nameerr').textContent = 'Every player needs a name. Remove any you don’t need.');
+  if (new Set(on).size < on.length) return void ($('nameerr').textContent = 'Two players have the same name.');
+  const list = roster.filter(x => { const o = S.players.get(x.id); return !o || nameOf(o) !== x.name || !!o.out !== x.out; }).map(x => ['players/' + x.id, { name: x.name, out: x.out }]);
+  if (!list.length || await change(list, 'Players saved.')) $('names').close(); else $('nameerr').textContent = $('toast').firstElementChild.textContent;
+});
+
+$('addword').addEventListener('click', () => { let n = L.todayPuzzle(); const gap = allDays().filter(d => played(d) && !d.word).at(-1); while (S.words.has(String(n)) && n > 0) n--; openWord(gap ? gap.n : n); });
+$('w-tags').addEventListener('input', suggest);
+$('suggest').addEventListener('click', e => { const t = e.target.dataset.t; if (!t) return; $('w-tags').value = [...L.parseTags($('w-tags').value), t].join(', '); suggest(); $('w-tags').focus(); });
+$('wordform').addEventListener('submit', async e => {
+  e.preventDefault(); const err = t => { $('worderr').textContent = t; }, word = L.asWord($('w-word').value);
+  if (!word) return err('The word needs five letters, A to Z.');
+  const n = L.toPuzzle(...$('w-date').value.split('-').map(Number));
+  if (n > L.todayPuzzle() || n < 0) return err('Choose today or an earlier date.');
+  if (n !== S.editing && S.words.has(String(n))) return err(allDays().find(d => d.n === n)?.wordSealed ? 'Someone has added that day’s word. It’s hidden until you play.' : 'That day already has a word. Edit it on the shelf instead.');
+  const list = [['words/' + n, { puzzle: n, word, star: $('w-star').checked, tags: L.parseTags($('w-tags').value), note: $('w-note').value.trim() }]];
+  if (S.editing != null && S.editing !== n) list.push(['words/' + S.editing, null]);
+  if (await change(list, `Saved ${word}.`)) $('wordbox').close(); else err($('toast').firstElementChild.textContent);
+});
+$('shelf').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const { star, word, drop } = b.dataset;
+  if (word) return openWord(+word);
+  const k = star || drop, w = L.cleanWord(S.words.get(k)); if (!w) return;
+  change([['words/' + k, star ? { ...w, star: !w.star } : null]], star ? `${w.word} ${w.star ? 'is no longer a favourite' : 'is a favourite'}.` : `Deleted ${w.word}.`); });
+$('tags').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.tag = S.tag === b.dataset.tag ? '' : b.dataset.tag; render(); });
+$('find').addEventListener('input', () => wordsView(allDays())); $('sort').addEventListener('change', () => wordsView(allDays()));
+$('morewords').addEventListener('click', () => { S.wordLimit += 24; render(); });
+
+const demo = on => { S.demo = on ? sample() : null; S.show = 'all'; S.tag = ''; $('find').value = ''; S.open.clear(); render(); };
+$('demo-on').addEventListener('click', () => { demo(true); scrollTo(0, 0); });
+$('demo-off').addEventListener('click', () => demo(false));
+$('copy').addEventListener('click', () => { const n = names(), days = allDays(), s = L.summarise(days, ids()), d = days.find(x => x.n === L.todayPuzzle());
+  const today = d && played(d) ? `\n\nWordle ${d.n.toLocaleString()}\n${ids().filter(p => d.r[p]).sort((x, y) => d.r[x].guesses - d.r[y].guesses).map(p => `${n[p]} ${L.label(d.r[p].guesses)}/6`).join('\n')}` : ''; // never the word
+  copy(`Wordle duel\n${L.ranking(s, 'points').map(({ id, rank }) => `${rank ?? '–'}. ${n[id]}: ${plural(s.p[id].points, 'point')}${s.p[id].avg ? `, ${s.p[id].avg.toFixed(2)} attempts` : ''}`).join('\n')}${today}`, 'Scoreboard copied.'); });
+$('csv').addEventListener('click', () => { const n = names(), list = ids(), q = v => { v = String(v); if (/^[=+\-@]/.test(v)) v = "'" + v; return `"${v.replace(/"/g, '""')}"`; };
+  copy([['Date', 'Puzzle', 'Word', ...list.map(p => n[p]), 'Winner'], ...allDays().map(d => { const w = L.winner(d); return [L.isoDate(d.n), d.n, d.word?.word || '', ...list.map(p => (d.r[p] ? L.label(d.r[p].guesses) : '')), w === 'tie' ? 'Shared' : w ? n[w] : '']; })].map(r => r.map(q).join(',')).join('\n'), 'Every day copied as CSV.'); });
+
+const chart = $('race');
+chart.addEventListener('pointermove', e => { if (!geo) return; const x = e.clientX - chart.getBoundingClientRect().left; pointRace(Math.round((x - geo.l) / (geo.r - geo.l) * geo.last)); });
+chart.addEventListener('pointerleave', leaveRace); chart.addEventListener('blur', leaveRace);
+chart.addEventListener('keydown', e => { const s = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!s || !geo) return; e.preventDefault(); pointRace(cursor < 0 ? geo.last : cursor + s); });
+$('week').addEventListener('pointermove', e => { const w = e.target.closest('.w'); w ? tip(w.dataset.tip, e.clientX, e.clientY + 12) : tip(); });
+$('week').addEventListener('pointerleave', () => tip());
+$('week').addEventListener('focusin', e => { const r = e.target.getBoundingClientRect(); tip(e.target.dataset.tip, r.left + 90, r.bottom); }); $('week').addEventListener('focusout', () => tip());
+const raceSize = new ResizeObserver(drawRace); raceSize.observe(chart);
+let shownDay = L.todayPuzzle(); // a page left open overnight moves on to the new puzzle
+setInterval(() => { if (L.todayPuzzle() !== shownDay) { shownDay = L.todayPuzzle(); render(); } }, 30000);
+
+/* ---------- start, putting back anything half-typed if a new version reloaded the page ---------- */
+const FIELDS = ['paste', 'day', 'date', 'word', 'note', 'find', 'sort', 'w-date', 'w-word', 'w-tags', 'w-note'];
+const hot = window.claude?.hot;
+hot?.snapshot?.(() => { if ($('names').open) readRoster(); return { v: 2, f: FIELDS.map(i => $(i).value), hard: $('hard').checked, star: $('w-star').checked, who: whoNow(), guess: S.guess, range: S.range, by: S.by, show: S.show, tag: S.tag, editing: S.editing, wording: $('wordbox').open, roster: $('names').open ? roster : null }; });
+async function start(d) {
+  render();
+  if (d?.v === 2) {
+    Object.assign(S, { guess: d.guess, range: d.range, by: d.by, tag: d.tag, editing: d.editing });
+    FIELDS.forEach((i, k) => { $(i).value = d.f[k]; }); $('hard').checked = d.hard; $('w-star').checked = d.star;
+    for (const k of ['range', 'by']) document.querySelector(`[name=${k}][value="${d[k]}"]`).checked = true;
+    if (d.wording) { suggest(); $('wordbox').showModal(); } if (d.roster) openPlayers(d.roster);
+  }
+  if (!window.claude?.use) { store = browserStore(); return render(); }
+  const db = await window.claude.use('db');
+  if (!db) return status('Sign in to Claude to load your shared scores.');
+  store = dbStore(db);
+}
+hot?.ready ? hot.ready(start) : start(hot?.data);
+}
