@@ -25,18 +25,23 @@ function dbStore(db) {
   return { put: (path, v) => db.doc(path).set(v), del: path => db.doc(path).delete() };
 }
 function browserStore() {
-  let data = {}; try { data = JSON.parse(local.get('duel-data')) || {}; } catch {}
-  for (const part of PARTS) S[part] = new Map(Object.entries(data[part] || {}));
-  S.ready = S.canSave = true; status('Saved in this browser only');
-  const save = () => { local.set('duel-data', JSON.stringify(Object.fromEntries(PARTS.map(p => [p, Object.fromEntries(S[p])])))); render(); };
-  return {
-    put: async (path, v) => { const [part, k] = path.split('/'); S[part].set(k, v); save(); },
-    del: async path => { const [part, k] = path.split('/'); S[part].delete(k); save(); },
+  const read = () => {
+    const text = localStorage.getItem('duel-data'); let data = {};
+    try { data = JSON.parse(text) || {}; } catch { local.set('duel-data-damaged', text); } // never silently overwrite scores that can't be read
+    for (const part of PARTS) S[part] = new Map(Object.entries(data[part] || {}));
   };
+  try { read(); } catch { status('This browser is blocking storage, so scores can’t be saved here.'); return null; }
+  S.ready = S.canSave = true; status('Saved on this device');
+  // Written to the device first, shown second: a full or blocked store is reported, not lost.
+  const commit = next => { localStorage.setItem('duel-data', JSON.stringify(Object.fromEntries(PARTS.map(p => [p, Object.fromEntries(next[p])])))); Object.assign(S, next); render(); };
+  const all = () => Object.fromEntries(PARTS.map(p => [p, S[p]]));
+  addEventListener('storage', e => { if (e.key === 'duel-data') { read(); render(); } });
+  navigator.storage?.persist?.().catch(() => {}); // ask the browser not to clear this under pressure
+  return { all, commit };
 }
 const status = t => { $('status').textContent = t; };
 const why = e => e?.code === 'invalid_argument' ? 'You can view this page but not save to it. Ask its owner to invite you as an Editor.'
-  : e?.code === 'quota_exceeded' ? 'The score database is full. Delete some old days first.' : 'That didn’t save. Check your connection and try again.';
+  : e?.code === 'quota_exceeded' ? 'The score database is full. Delete some old days first.' : e?.name === 'QuotaExceededError' ? 'This device is out of space for scores. Save a backup, then free some space.' : 'That didn’t save. Please try again.';
 
 /* ---------- data ---------- */
 const DEMO = { a: 'Robin', b: 'Sam', c: 'Kit' };
@@ -54,6 +59,7 @@ const played = d => Object.keys(d.r).length > 0;
 function inRange(days) {
   const t = L.todayPuzzle();
   if (S.range === 'all') return days;
+  if (S.range === 'year') { const y = L.isoDate(t).slice(0, 4); return days.filter(d => L.isoDate(d.n).startsWith(y)); }
   if (S.range === 'month') { const m = L.isoDate(t).slice(0, 7); return days.filter(d => L.isoDate(d.n).startsWith(m)); }
   return days.filter(d => d.n > t - +S.range);
 }
@@ -96,6 +102,7 @@ function render() {
   insightsView(n, L.summarise(inRange(days), list));
   wordsView(days);
   history(n, list, days);
+  backupView();
   form();
 }
 
@@ -280,7 +287,11 @@ async function change(list, text, undoable = true) {
   saving = true; form();
   const before = [], back = () => change([...before].reverse(), 'Undone.', false);
   try {
-    for (const [path, v] of list) { const [part, k] = path.split('/'), old = S[part].get(k) || null; await (v ? store.put(path, v) : store.del(path)); before.push([path, old]); }
+    if (store.commit) { // on this device: all in one go
+      const next = Object.fromEntries(PARTS.map(p => [p, new Map(S[p])])), old = [];
+      for (const [path, v] of list) { const [part, k] = path.split('/'); old.push([path, next[part].get(k) || null]); v ? next[part].set(k, v) : next[part].delete(k); }
+      store.commit(next); before.push(...old);
+    } else for (const [path, v] of list) { const [part, k] = path.split('/'), old = S[part].get(k) || null; await (v ? store.put(path, v) : store.del(path)); before.push([path, old]); }
     toast(text, undoable ? back : null); return true;
   } catch (e) {
     toast(before.length ? `${before.length} of ${list.length} changes saved. ${why(e)}` : why(e), before.length ? back : null); return false;
@@ -313,6 +324,50 @@ function drawRoster() {
   $('addplayer').hidden = roster.length >= L.IDS.length;
 }
 const readRoster = () => $('namerows').querySelectorAll('input').forEach(i => { roster.find(x => x.id === i.dataset.id).name = i.value; });
+
+/* ---------- home screen app and backups, when the page runs on its own ---------- */
+function backupView() {
+  $('backup').hidden = !store?.commit || !!S.demo; if ($('backup').hidden) return;
+  const at = +local.get('duel-backup'), days = Math.floor((Date.now() - at) / 864e5), any = S.results.size > 0, due = any && (!at || days >= 30);
+  $('backupwhen').className = due ? 'due' : '';
+  $('backupwhen').textContent = !any ? '' : !at ? 'No backup yet.' : `Last backup: ${days < 1 ? 'today' : plural(days, 'day') + ' ago'}.${due ? ' Time for a new one.' : ''}`;
+  $('save-file').disabled = !any;
+}
+async function saveBackup() {
+  const body = { app: 'wordle-duel', version: 1, saved: new Date().toISOString(), ...Object.fromEntries(PARTS.map(p => [p, Object.fromEntries(S[p])])) };
+  const file = new File([JSON.stringify(body)], `wordle-duel-${L.isoDate(L.todayPuzzle())}.json`, { type: 'application/json' });
+  const touch = matchMedia('(pointer:coarse)').matches;
+  try {
+    if (touch && navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
+    else { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+  } catch (e) { if (e.name !== 'AbortError') toast('The backup couldn’t be saved.'); return; }
+  local.set('duel-backup', Date.now()); backupView(); toast('Backup ready. Keep the file somewhere safe.');
+}
+// Adds the backup to what's here. Where both have the same day, the backup wins.
+async function loadBackup(file) {
+  let data; try { data = JSON.parse(await file.text()); } catch {}
+  if (data?.app !== 'wordle-duel') return toast('That isn’t a Wordle duel backup file.');
+  const before = store.all(), next = Object.fromEntries(PARTS.map(p => [p, new Map(before[p])])), vals = o => Object.values(o && typeof o === 'object' ? o : {});
+  let count = 0;
+  for (const v of vals(data.results)) { const r = L.clean(v); if (r) { next.results.set(keyOf(r), r); count++; } }
+  for (const v of vals(data.words)) { const w = L.cleanWord(v); if (w) next.words.set(String(w.puzzle), w); }
+  for (const p of L.IDS) { const v = data.players?.[p], name = nameOf(v); if (name) next.players.set(p, { name, out: v.out === true }); }
+  try { store.commit(next); toast(`Restored ${plural(count, 'score')}.`, () => store.commit(before)); } catch (e) { toast(why(e)); }
+}
+function appSetup() {
+  const installed = matchMedia('(display-mode:standalone)').matches || navigator.standalone === true;
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if (installed) return;
+  const hint = t => { $('install').firstElementChild.textContent = t; $('install').hidden = false; };
+  if ('standalone' in navigator && navigator.maxTouchPoints) hint('Before adding scores, put this on your Home Screen: tap Share, then Add to Home Screen, and open it from there. The app keeps its own scores, separate from Safari.');
+  let ask;
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); ask = e; hint('Keep this on your home screen and it opens like an app, even offline.'); $('installnow').hidden = false; });
+  $('installnow').addEventListener('click', () => ask?.prompt());
+  addEventListener('appinstalled', () => { $('install').hidden = true; });
+}
+$('save-file').addEventListener('click', saveBackup);
+$('load-file').addEventListener('click', () => $('file').click());
+$('file').addEventListener('change', async () => { const f = $('file').files[0]; $('file').value = ''; if (f) await loadBackup(f); });
 
 /* ---------- events ---------- */
 $('keys').insertAdjacentHTML('beforeend', [1, 2, 3, 4, 5, 6, 7].map(g => `<button type="button" value="${g}" aria-label="${g === 7 ? 'X, didn’t get it' : g}">${L.label(g)}</button>`).join(''));
@@ -401,7 +456,8 @@ $('week').addEventListener('pointerleave', () => tip());
 $('week').addEventListener('focusin', e => { const r = e.target.getBoundingClientRect(); tip(e.target.dataset.tip, r.left + 90, r.bottom); }); $('week').addEventListener('focusout', () => tip());
 const raceSize = new ResizeObserver(drawRace); raceSize.observe(chart);
 let shownDay = L.todayPuzzle(); // a page left open overnight moves on to the new puzzle
-setInterval(() => { if (L.todayPuzzle() !== shownDay) { shownDay = L.todayPuzzle(); render(); } }, 30000);
+const newDay = () => { if (L.todayPuzzle() !== shownDay) { shownDay = L.todayPuzzle(); render(); } };
+setInterval(newDay, 30000); document.addEventListener('visibilitychange', newDay);
 
 /* ---------- start, putting back anything half-typed if a new version reloaded the page ---------- */
 const FIELDS = ['paste', 'day', 'date', 'word', 'note', 'find', 'sort', 'w-date', 'w-word', 'w-tags', 'w-note'];
@@ -415,7 +471,7 @@ async function start(d) {
     for (const k of ['range', 'by']) document.querySelector(`[name=${k}][value="${d[k]}"]`).checked = true;
     if (d.wording) { suggest(); $('wordbox').showModal(); } if (d.roster) openPlayers(d.roster);
   }
-  if (!window.claude?.use) { store = browserStore(); return render(); }
+  if (!window.claude?.use) { store = browserStore(); appSetup(); return render(); }
   const db = await window.claude.use('db');
   if (!db) return status('Sign in to Claude to load your shared scores.');
   store = dbStore(db);
