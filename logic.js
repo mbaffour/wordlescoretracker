@@ -2,6 +2,8 @@
 (function (root) {
   const DAY = 864e5, EPOCH = Date.UTC(2021, 5, 19); // Wordle 0 was 19 June 2021
   const FAIL = 7; // stored value of an X/6
+  const IDS = [...'abcdefgh']; // player slots; each keeps its own colour for good
+  const MIN_DAYS = 3; // days needed before an average is ranked
   const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
   const toPuzzle = (y, m, d) => Math.round((Date.UTC(y, m - 1, d) - EPOCH) / DAY);
@@ -33,41 +35,56 @@
     });
   }
 
-  // Shared data is untrusted: keep only well-formed results.
+  // Shared data is untrusted: keep only well-formed results and words.
   function clean(r) {
-    if (!r || !Number.isInteger(r.puzzle) || r.puzzle < 0 || !['a', 'b'].includes(r.player)) return null;
+    if (!r || !Number.isInteger(r.puzzle) || r.puzzle < 0 || !IDS.includes(r.player)) return null;
     if (!Number.isInteger(r.guesses) || r.guesses < 1 || r.guesses > FAIL) return null;
     const grid = Array.isArray(r.grid) && r.grid.length <= 6 && r.grid.every(x => /^[012]{5}$/.test(x)) ? r.grid : null;
     return { puzzle: r.puzzle, player: r.player, guesses: r.guesses, hard: r.hard === true, grid,
       note: typeof r.note === 'string' ? r.note.slice(0, 120) : '' };
   }
+  const asWord = s => { const w = String(s ?? '').trim().toUpperCase(); return /^[A-Z]{5}$/.test(w) ? w : null; };
+  function parseTags(text) {
+    const seen = new Map();
+    for (const t of String(text).split(',')) { const v = t.trim().replace(/\s+/g, ' ').slice(0, 24); if (v && !seen.has(v.toLowerCase())) seen.set(v.toLowerCase(), v); }
+    return [...seen.values()].slice(0, 6);
+  }
+  function cleanWord(w) {
+    if (!w || !Number.isInteger(w.puzzle) || w.puzzle < 0 || !asWord(w.word)) return null;
+    return { puzzle: w.puzzle, word: asWord(w.word), star: w.star === true, note: typeof w.note === 'string' ? w.note.slice(0, 160) : '',
+      tags: Array.isArray(w.tags) ? parseTags(w.tags.filter(t => typeof t === 'string').join(',')) : [] };
+  }
 
-  // [{n, a, b}], oldest first
-  function toDays(results) {
-    const map = new Map();
-    for (const raw of results) {
-      const r = clean(raw);
-      if (!r) continue;
-      if (!map.has(r.puzzle)) map.set(r.puzzle, { n: r.puzzle, a: null, b: null });
-      map.get(r.puzzle)[r.player] = r;
-    }
+  // [{n, r: {player: result}, sealed: [], word}], oldest first. Only the given players count.
+  function toDays(results, ids, words = []) {
+    const map = new Map(), day = n => { if (!map.has(n)) map.set(n, { n, r: {}, sealed: [], word: null }); return map.get(n); };
+    for (const raw of results) { const r = clean(raw); if (r && ids.includes(r.player)) day(r.puzzle).r[r.player] = r; }
+    for (const raw of words) { const w = cleanWord(raw); if (w) day(w.puzzle).word = w; }
     return [...map.values()].sort((x, y) => x.n - y.n);
   }
 
-  // Today's rival score stays sealed until yours is in, so nothing on the page leaks it.
-  function seal(days, me, today) {
+  // Today's word and everyone else's scores stay sealed until yours is in, so nothing on the page leaks them.
+  function seal(days, me, today, ids) {
     return days.map(d => {
-      if (d.n < today || (d.a && d.b)) return d;
-      const out = { ...d };
-      for (const p of ['a', 'b']) if (d[p] && p !== me) { out[p] = null; out.sealed = p; }
-      return out;
+      if (d.n < today || d.r[me] || (ids.length && ids.every(p => d.r[p]))) return d;
+      return { n: d.n, r: {}, sealed: Object.keys(d.r), word: null, wordSealed: !!d.word };
     });
   }
 
-  const winner = d => (!d.a || !d.b ? null : d.a.guesses < d.b.guesses ? 'a' : d.b.guesses < d.a.guesses ? 'b' : 'tie');
+  // 1, 2, 2, 4: equal guesses share a place
+  function places(d) {
+    const got = Object.values(d.r), out = {};
+    for (const r of got) out[r.player] = 1 + got.filter(x => x.guesses < r.guesses).length;
+    return out;
+  }
+  // A day is won outright by the fewest guesses, once at least two people have played it.
+  function winner(d) {
+    const pl = places(d), ids = Object.keys(pl), top = ids.filter(p => pl[p] === 1);
+    return ids.length < 2 ? null : top.length === 1 ? top[0] : 'tie';
+  }
 
   function playerStats(days, p) {
-    const got = days.filter(d => d[p]).map(d => d[p]);
+    const got = days.filter(d => d.r[p]).map(d => d.r[p]);
     const dist = Array(7).fill(0);
     let sum = 0, hard = 0, open = 0, grids = 0, run = 0, best = 0, prev = null;
     for (const r of got) {
@@ -77,64 +94,71 @@
       prev = r.puzzle; best = Math.max(best, run);
     }
     const n = got.length;
-    return { played: n, dist, avg: n ? sum / n : null, solved: n ? (n - dist[6]) / n : null,
+    return { played: n, points: n - dist[6], dist, avg: n ? sum / n : null, solved: n ? (n - dist[6]) / n : null,
       quick: dist[0] + dist[1] + dist[2], run, last: prev, best, hard, grids, opening: grids ? open / grids : null };
   }
 
-  function summarise(days) {
-    const duels = days.filter(winner);
-    const wins = { a: 0, b: 0, tie: 0 }, week = WEEKDAYS.map(() => ({ a: 0, b: 0, tie: 0 }));
-    const streak = { a: 0, b: 0 }; // longest run of wins; ties neither extend nor end one
-    let cur = { who: null, len: 0 };
-    const lead = duels.map(d => {
+  function summarise(days, ids) {
+    const each = f => Object.fromEntries(ids.map(p => [p, f(p)]));
+    const played = days.filter(d => Object.keys(d.r).length), duels = played.filter(winner);
+    const wins = each(() => 0), streak = each(() => 0), week = WEEKDAYS.map(() => ({ ...each(() => 0), tie: 0 }));
+    let ties = 0, cur = { who: null, len: 0 }; // a run of wins; ties neither extend nor end one
+    const tot = each(() => ({ points: 0, wins: 0, sum: 0, played: 0 }));
+    const race = played.map(d => {
       const w = winner(d);
-      wins[w]++; week[weekday(d.n)][w]++;
-      if (w !== 'tie') {
-        cur = cur.who === w ? { who: w, len: cur.len + 1 } : { who: w, len: 1 };
-        streak[w] = Math.max(streak[w], cur.len);
-      }
-      return { n: d.n, w, lead: wins.a - wins.b, a: d.a.guesses, b: d.b.guesses };
+      if (w) week[weekday(d.n)][w]++;
+      if (w === 'tie') ties++;
+      else if (w) { wins[w]++; cur = cur.who === w ? { who: w, len: cur.len + 1 } : { who: w, len: 1 }; streak[w] = Math.max(streak[w], cur.len); }
+      for (const r of Object.values(d.r)) { const t = tot[r.player]; t.played++; t.sum += r.guesses; if (r.guesses < FAIL) t.points++; if (r.player === w) t.wins++; }
+      return { n: d.n, r: d.r, ...each(p => ({ points: tot[p].points, wins: tot[p].wins, avg: tot[p].played ? tot[p].sum / tot[p].played : null })) };
     });
-    return { duels, wins, week, lead, streak, cur, a: playerStats(days, 'a'), b: playerStats(days, 'b') };
+    const p = each(id => ({ ...playerStats(played, id), wins: wins[id], streak: streak[id] }));
+    return { ids, played, duels, ties, week, race, cur, p };
+  }
+
+  // Standings by 'points', 'avg' (fewest attempts) or 'wins'. True ties share a rank.
+  function ranking(s, by) {
+    const avg = id => s.p[id].avg ?? 99, enough = s.ids.some(id => s.p[id].played >= MIN_DAYS);
+    const short = id => (by === 'avg' ? enough && s.p[id].played < MIN_DAYS : false) || !s.p[id].played;
+    const keys = { points: id => [-s.p[id].points, avg(id), -s.p[id].wins], avg: id => [avg(id), -s.p[id].points, -s.p[id].wins], wins: id => [-s.p[id].wins, avg(id), -s.p[id].points] }[by];
+    const cmp = (x, y) => { if (short(x) !== short(y)) return short(x) ? 1 : -1; const a = keys(x), b = keys(y); for (let i = 0; i < 3; i++) if (Math.abs(a[i] - b[i]) > 1e-9) return a[i] - b[i]; return 0; };
+    const order = [...s.ids].sort(cmp);
+    return order.map(id => ({ id, rank: short(id) ? null : 1 + order.filter(o => cmp(o, id) < 0).length }));
   }
 
   // Plain-language findings. Each one only appears once there is enough play behind it.
   function insights(s, names) {
-    const out = [], { duels, wins } = s, other = p => (p === 'a' ? 'b' : 'a');
-    const add = (who, title, body) => out.push({ who, title, body });
-    const pl = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+    const out = [], { duels, p } = s, add = (who, title, body) => out.push({ who, title, body });
     if (!duels.length) return out;
     if (s.cur.len >= 2) add(s.cur.who, `${names[s.cur.who]} is on a ${s.cur.len}-win run`,
-      s.streak[s.cur.who] > s.cur.len ? `Their longest is ${s.streak[s.cur.who]}. Ties don't break a run.` : `Their best in this stretch. Ties don't break a run.`);
-    if (duels.length >= 5) {
-      const avg = p => duels.reduce((t, d) => t + d[p].guesses, 0) / duels.length, gap = avg('b') - avg('a');
-      const p = gap > 0 ? 'a' : 'b';
-      if (Math.abs(gap) < 0.05) add(null, 'Almost nothing between you', `On days you both played, you each average about ${avg('a').toFixed(1)} guesses.`);
-      else add(p, `${names[p]} is ${Math.abs(gap).toFixed(1)} guesses quicker`, `${avg(p).toFixed(1)} a day against ${avg(other(p)).toFixed(1)}, on days you both played. A miss counts as 7.`);
+      p[s.cur.who].streak > s.cur.len ? `Their longest is ${p[s.cur.who].streak}. Ties don't break a run.` : `Their best in this stretch. Ties don't break a run.`);
+    const regular = s.ids.filter(id => p[id].played >= 5).sort((x, y) => p[x].avg - p[y].avg);
+    if (regular.length >= 2) {
+      const [x, y] = regular, gap = p[y].avg - p[x].avg;
+      if (gap < 0.05) add(null, 'Almost nothing in it', `${names[x]} and ${names[y]} both average about ${p[x].avg.toFixed(1)} attempts.`);
+      else add(x, `${names[x]} needs the fewest attempts`, `${p[x].avg.toFixed(2)} a day, ahead of ${names[y]} on ${p[y].avg.toFixed(2)}. A miss counts as 7.`);
     }
     if (duels.length >= 15) {
-      const f = { a: 0, b: 0, tie: 0 }; duels.slice(-10).forEach(d => f[winner(d)]++);
-      const p = f.a > f.b ? 'a' : 'b';
-      const leader = wins.a > wins.b ? 'a' : wins.b > wins.a ? 'b' : null;
-      if (f.a !== f.b) add(p, leader && leader !== p ? `${names[p]} is closing in` : `${names[p]} has the better form`, `${f[p]}–${f[other(p)]} over the last 10 duels${f.tie ? `, with ${pl(f.tie, 'tie')}` : ''}.`);
+      const recent = duels.slice(-10), count = id => recent.filter(d => winner(d) === id).length;
+      const o = [...s.ids].sort((x, y) => count(y) - count(x));
+      if (count(o[0]) > count(o[1])) add(o[0], `${names[o[0]]} has the best form`, `Won ${count(o[0])} of the last 10 contests. ${names[o[1]]} won ${count(o[1])}.`);
     }
     let day = null;
-    s.week.forEach((w, i) => { const gap = w.a - w.b; if (w.a + w.b + w.tie >= 3 && Math.abs(gap) >= 2 && (!day || Math.abs(gap) > Math.abs(day.gap))) day = { i, gap, w }; });
-    if (day) { const p = day.gap > 0 ? 'a' : 'b'; add(p, `${WEEKDAYS[day.i]}s belong to ${names[p]}`, `${day.w[p]}–${day.w[other(p)]} on ${WEEKDAYS[day.i]}s.`); }
-    if (s.a.grids >= 3 && s.b.grids >= 3 && Math.abs(s.a.opening - s.b.opening) >= 0.1) {
-      const p = s.a.opening > s.b.opening ? 'a' : 'b';
-      add(p, `${names[p]} opens better`, `${s[p].opening.toFixed(1)} coloured tiles on the first guess, against ${s[other(p)].opening.toFixed(1)}.`);
-    }
-    const gapOf = d => Math.abs(d.a.guesses - d.b.guesses), big = duels.reduce((m, d) => (gapOf(d) >= gapOf(m) ? d : m));
-    if (gapOf(big) >= 2) { const p = winner(big); add(p, `Biggest win: ${names[p]}, by ${gapOf(big)}`, `${label(big[p].guesses)} against ${label(big[other(p)].guesses)} on ${fmtDate(big.n)}.`); }
-    const sum = d => d.a.guesses + d.b.guesses, hard = duels.reduce((m, d) => (sum(d) >= sum(m) ? d : m));
-    if (duels.length >= 5 && sum(hard) >= 10) add(null, `Toughest word: ${fmtDate(hard.n)}`, `${label(hard.a.guesses)} and ${label(hard.b.guesses)} between you on Wordle ${hard.n.toLocaleString()}.`);
-    const six = s.a.dist[5] === s.b.dist[5] ? null : s.a.dist[5] > s.b.dist[5] ? 'a' : 'b';
-    if (six && s[six].dist[5] >= 2) add(six, `${names[six]} lives dangerously`, `Saved by the sixth guess ${s[six].dist[5]} times.`);
-    if (duels.length >= 5 && wins.tie / duels.length >= 0.25) add(null, 'You think alike', `${Math.round(100 * wins.tie / duels.length)}% of duels end level.`);
+    s.week.forEach((w, i) => { const o = [...s.ids].sort((x, y) => w[y] - w[x]), gap = w[o[0]] - (w[o[1]] || 0); if (gap >= 2 && (!day || gap > day.gap)) day = { i, gap, who: o[0], w }; });
+    if (day) { const total = s.ids.reduce((t, id) => t + day.w[id], day.w.tie); add(day.who, `${WEEKDAYS[day.i]}s belong to ${names[day.who]}`, `Won ${day.w[day.who]} of ${total} ${WEEKDAYS[day.i]}s.`); }
+    const open = s.ids.filter(id => p[id].grids >= 3).sort((x, y) => p[y].opening - p[x].opening);
+    if (open.length >= 2 && p[open[0]].opening - p[open[1]].opening >= 0.1) add(open[0], `${names[open[0]]} opens best`, `${p[open[0]].opening.toFixed(1)} coloured tiles on the first guess. Next is ${names[open[1]]} with ${p[open[1]].opening.toFixed(1)}.`);
+    const order = d => Object.values(d.r).sort((x, y) => x.guesses - y.guesses), gapOf = d => { const o = order(d); return o[1].guesses - o[0].guesses; };
+    const big = duels.reduce((m, d) => (gapOf(d) >= gapOf(m) ? d : m));
+    if (gapOf(big) >= 2) { const o = order(big); add(o[0].player, `Biggest win: ${names[o[0].player]}, by ${gapOf(big)}`, `${label(o[0].guesses)} against ${label(o[1].guesses)} from ${names[o[1].player]} on ${fmtDate(big.n)}.`); }
+    const mean = d => { const v = Object.values(d.r); return v.reduce((t, r) => t + r.guesses, 0) / v.length; }, hard = duels.reduce((m, d) => (mean(d) >= mean(m) ? d : m));
+    if (duels.length >= 5 && mean(hard) >= 5) add(null, `Toughest word: ${hard.word ? hard.word.word : fmtDate(hard.n)}`, `${mean(hard).toFixed(1)} attempts on average${hard.word ? ` on ${fmtDate(hard.n)}` : `, Wordle ${hard.n.toLocaleString()}`}.`);
+    const six = [...s.ids].sort((x, y) => p[y].dist[5] - p[x].dist[5]);
+    if (p[six[0]].dist[5] >= 2 && p[six[0]].dist[5] > (six[1] ? p[six[1]].dist[5] : 0)) add(six[0], `${names[six[0]]} lives dangerously`, `Saved by the sixth guess ${p[six[0]].dist[5]} times.`);
+    if (duels.length >= 5 && s.ties / duels.length >= 0.25) add(null, 'Great minds', `${Math.round(100 * s.ties / duels.length)}% of contests end with first place shared.`);
     return out;
   }
 
-  const api = { FAIL, WEEKDAYS, toPuzzle, todayPuzzle, puzzleDate, weekday, isoDate, fmtDate, label, parseShares, clean, toDays, seal, winner, summarise, insights };
+  const api = { FAIL, IDS, MIN_DAYS, WEEKDAYS, toPuzzle, todayPuzzle, puzzleDate, weekday, isoDate, fmtDate, label, parseShares, clean, asWord, parseTags, cleanWord, toDays, seal, places, winner, summarise, ranking, insights };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Logic = api;
 })(this);
