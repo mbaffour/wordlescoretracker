@@ -45,6 +45,8 @@
       note: typeof r.note === 'string' ? r.note.slice(0, 120) : '' };
   }
   const asWord = s => { const w = String(s ?? '').trim().toUpperCase(); return /^[A-Z]{5}$/.test(w) ? w : null; };
+  // 6 points for solving in one, down to 1 for solving in six, and none for a miss.
+  const pointsFor = guesses => FAIL - guesses;
   const splitWords = text => String(text).trim().toUpperCase().split(/[^A-Z]+/).filter(Boolean);
 
   // Colours a guess as Wordle does: greens first, then yellows while that letter lasts.
@@ -119,7 +121,7 @@
       prev = r.puzzle; best = Math.max(best, run);
     }
     const n = got.length;
-    return { played: n, points: n - dist[6], dist, avg: n ? sum / n : null, solved: n ? (n - dist[6]) / n : null,
+    return { played: n, points: n * FAIL - sum, got: n - dist[6], dist, avg: n ? sum / n : null, solved: n ? (n - dist[6]) / n : null,
       quick: dist[0] + dist[1] + dist[2], run, last: prev, best, hard, grids, opening: grids ? open / grids : null };
   }
 
@@ -134,7 +136,7 @@
       if (w) week[weekday(d.n)][w]++;
       if (w === 'tie') ties++;
       else if (w) { wins[w]++; cur = cur.who === w ? { who: w, len: cur.len + 1 } : { who: w, len: 1 }; streak[w] = Math.max(streak[w], cur.len); }
-      for (const r of Object.values(d.r)) { const t = tot[r.player]; t.played++; t.sum += r.guesses; if (r.guesses < FAIL) t.points++; if (r.player === w) t.wins++; }
+      for (const r of Object.values(d.r)) { const t = tot[r.player]; t.played++; t.sum += r.guesses; t.points += pointsFor(r.guesses); if (r.player === w) t.wins++; }
       return { n: d.n, r: d.r, ...each(p => ({ points: tot[p].points, wins: tot[p].wins, avg: tot[p].played ? tot[p].sum / tot[p].played : null })) };
     });
     const p = each(id => ({ ...playerStats(played, id), wins: wins[id], streak: streak[id] }));
@@ -260,10 +262,10 @@
       row('month', 'Flawless month', 'Solve every day of a calendar month', p => best(cal(p))[0], null, p => times(cal(p))),
       row('six', 'Escape artist', 'Scrape home on the sixth guess five times', p => s.p[p].dist[5], 5),
       row('hard', 'Hard-mode hero', 'Play 25 days in hard mode', p => s.p[p].hard, 25),
-      row('fifty', 'Half-century', 'Solve 50 words in the year', p => s.p[p].points, 50),
-      row('hundred', 'Century', 'Solve 100 words in the year', p => s.p[p].points, 100),
+      row('fifty', 'Half-century', 'Solve 50 words in the year', p => s.p[p].got, 50),
+      row('hundred', 'Century', 'Solve 100 words in the year', p => s.p[p].got, 100),
       row('run', 'Unbroken', 'Solve 30 days in a row', p => s.p[p].best, 30),
-      row('all', 'The full year', 'Solve 365 words in the year', p => s.p[p].points, 365),
+      row('all', 'The full year', 'Solve 365 words in the year', p => s.p[p].got, 365),
     ];
   }
 
@@ -311,6 +313,6 @@
     return out;
   }
 
-  const api = { encodeScore, decodeScore, findLinks, splitWords, scoreGuess, checkWords, openers, tileTales, patterns, yearOf, monthOf, inYear, monthDays, months, titles, pace, badges, letterCounts, FAIL, IDS, MIN_DAYS, WEEKDAYS, toPuzzle, todayPuzzle, puzzleDate, weekday, isoDate, fmtDate, label, parseShares, clean, asWord, parseTags, cleanWord, toDays, seal, places, winner, summarise, ranking, insights };
+  const api = { pointsFor, encodeScore, decodeScore, findLinks, splitWords, scoreGuess, checkWords, openers, tileTales, patterns, yearOf, monthOf, inYear, monthDays, months, titles, pace, badges, letterCounts, FAIL, IDS, MIN_DAYS, WEEKDAYS, toPuzzle, todayPuzzle, puzzleDate, weekday, isoDate, fmtDate, label, parseShares, clean, asWord, parseTags, cleanWord, toDays, seal, places, winner, summarise, ranking, insights };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Logic = api;
 })(this);
