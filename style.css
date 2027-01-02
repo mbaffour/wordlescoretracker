@@ -152,3 +152,6 @@ dialog form{display:grid;gap:6px}dialog h2{margin-bottom:12px}dialog form>input{
 @media(max-width:640px){.two{grid-template-columns:minmax(0,1fr)}summary{grid-template-columns:minmax(0,1fr) auto}.chips{grid-column:1/-1;grid-row:2}#rank .name{min-width:112px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
 #backup{margin-top:44px;padding-top:24px;border-top:2px solid var(--line);max-width:68ch;display:grid;gap:12px}#backup .due{font-weight:700}
+#sharebar{margin-top:16px}#links{border-top:1px solid var(--line);padding-top:18px;display:grid;gap:10px}#links p{max-width:68ch}
+#canvas{display:block;width:100%;max-width:340px;height:auto;margin:16px auto 12px;border-radius:8px}#indlg p{margin-bottom:16px}dialog textarea{margin-bottom:10px}
+#undobar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;border:2px solid var(--line);border-radius:6px;padding:8px 8px 8px 14px}#undobar p{flex:1 1 200px}

@@ -194,6 +194,27 @@
     return out;
   }
 
+  /* ---------- scores sent as a link ---------- */
+  // Everything travels after the #, which browsers never send to the website.
+  function encodeScore({ name, puzzle, guesses, hard, grid, words, answer, note }) {
+    const text = JSON.stringify([1, name, puzzle, guesses, hard ? 1 : 0, (grid || []).join(''), (words || []).join(''), answer || '', note || '']);
+    return btoa(String.fromCharCode(...new TextEncoder().encode(text))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  // Links come from outside, so each one is checked like any other stored score. Returns null if it isn't sound.
+  function decodeScore(code) {
+    try {
+      const a = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(code.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))));
+      if (!Array.isArray(a) || a[0] !== 1 || [1, 5, 6, 7, 8].some(i => typeof a[i] !== 'string')) return null;
+      const fives = t => (t ? t.match(/.{1,5}/g) : null), rows = Math.min(a[3], 6);
+      const r = clean({ puzzle: a[2], player: 'a', guesses: a[3], hard: a[4] === 1, grid: fives(a[5]), words: fives(a[6]), note: a[8] });
+      if (!r || (a[5] && (r.grid?.length !== rows || (r.grid.at(-1) === '22222') !== (r.guesses !== FAIL))) || (a[6] && !r.words) || (a[7] && !asWord(a[7]))) return null;
+      const got = checkWords({ words: r.words || [], guesses: r.guesses, grid: r.grid, answer: asWord(a[7]) });
+      if (got.error) return null;
+      return { name: a[1].trim().slice(0, 16), puzzle: r.puzzle, guesses: r.guesses, hard: r.hard, grid: got.grid, words: r.words, answer: got.answer, note: r.note };
+    } catch { return null; }
+  }
+  const findLinks = text => [...String(text).matchAll(/#s=([\w-]+)/g)].map(m => decodeScore(m[1]));
+
   /* ---------- the year ---------- */
   const yearOf = n => puzzleDate(n).getUTCFullYear(), monthOf = n => puzzleDate(n).getUTCMonth();
   const inYear = (days, y) => days.filter(d => yearOf(d.n) === y);
@@ -290,6 +311,6 @@
     return out;
   }
 
-  const api = { splitWords, scoreGuess, checkWords, openers, tileTales, patterns, yearOf, monthOf, inYear, monthDays, months, titles, pace, badges, letterCounts, FAIL, IDS, MIN_DAYS, WEEKDAYS, toPuzzle, todayPuzzle, puzzleDate, weekday, isoDate, fmtDate, label, parseShares, clean, asWord, parseTags, cleanWord, toDays, seal, places, winner, summarise, ranking, insights };
+  const api = { encodeScore, decodeScore, findLinks, splitWords, scoreGuess, checkWords, openers, tileTales, patterns, yearOf, monthOf, inYear, monthDays, months, titles, pace, badges, letterCounts, FAIL, IDS, MIN_DAYS, WEEKDAYS, toPuzzle, todayPuzzle, puzzleDate, weekday, isoDate, fmtDate, label, parseShares, clean, asWord, parseTags, cleanWord, toDays, seal, places, winner, summarise, ranking, insights };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Logic = api;
 })(this);

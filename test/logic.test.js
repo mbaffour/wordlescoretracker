@@ -149,3 +149,20 @@ test('openers, tile tales and answer patterns', () => {
   assert.deepEqual(L.clean(r(1, 'a', 2, { words: ['crane', 'SLATE'] })).words, ['CRANE', 'SLATE']);
   assert.equal(L.clean(r(1, 'a', 2, { words: ['<b>'] })).words, null);
 });
+
+test('scores survive a trip through a link', () => {
+  const x = { name: 'Zoë', puzzle: 2023, guesses: 3, hard: true, grid: ['00202', '02222', '22222'], words: ['CRANE', 'PLATE', 'SLATE'], answer: 'SLATE', note: 'ha 😀 <b>' };
+  const code = L.encodeScore(x);
+  assert.match(code, /^[A-Za-z0-9_-]+$/);
+  assert.deepEqual(L.decodeScore(code), x);
+  assert.deepEqual(L.findLinks(`hi https://x.io/#s=${code}\nbye #s=zzz`), [x, null]);
+  const bare = L.decodeScore(L.encodeScore({ name: 'B', puzzle: 5, guesses: 7 }));
+  assert.deepEqual([bare.grid, bare.words, bare.answer, bare.guesses], [null, null, null, 7]);
+});
+
+test('unsound links are refused', () => {
+  const bad = x => assert.equal(L.decodeScore(L.encodeScore({ name: 'B', puzzle: 5, guesses: 3, ...x })), null);
+  bad({ guesses: 9 }); bad({ puzzle: -1 }); bad({ puzzle: '5' }); bad({ name: 5 }); bad({ grid: ['22222'] }); bad({ grid: ['00000', '00000', '00000'] });
+  bad({ words: ['CRANE', 'SLATE', 'PLATE'], answer: 'SLATE' }); bad({ answer: '<img>' });
+  for (const c of ['', 'AAAA', 'bnVsbA', 'W10']) assert.equal(L.decodeScore(c), null);
+});

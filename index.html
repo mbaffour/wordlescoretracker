@@ -26,6 +26,7 @@
   </div>
   <h1 id="headline">Wordle duel</h1>
   <p id="sub">Get the word, get a point.</p>
+  <p id="sharebar" hidden><button id="card">Share a picture</button></p>
   <p id="install" class="note" hidden><span></span> <button id="installnow" hidden>Install</button></p>
   <p id="demobar" class="note" hidden>These are made-up sample scores. Nothing here is saved. <button id="demo-off">Back to our scores</button></p>
 </header>
@@ -38,7 +39,7 @@
     <fieldset class="seg big" id="who"><legend>Whose score</legend></fieldset>
     <div class="two">
       <div>
-        <label for="paste">Paste from Wordle’s Share button</label>
+        <label for="paste">Paste from Wordle’s Share button, or a friend’s link</label>
         <textarea id="paste" rows="7" placeholder="Wordle 1,234 4/6&#10;&#10;⬛🟨⬛⬛⬛&#10;…"></textarea>
         <small>Catching up? Paste several days at once.</small>
       </div>
@@ -65,6 +66,9 @@
       <small id="playedhelp">Put a space between words. Just your first word is enough to track your opener.</small>
     </fieldset>
     <div class="save"><button class="go" id="save" disabled>Save score</button><p id="preview" aria-live="polite">Paste a result or tap a number.</p></div>
+    <div id="undobar" hidden><p></p><button type="button" id="undolast">Undo</button></div>
+    <div id="links" hidden><p><b>Friend on their own phone?</b> Send them the invite once. They fill in their score and text you a link, and you paste it above.</p>
+      <div class="tools"><button type="button" id="invite">Invite a friend</button><button type="button" id="sendmine" class="quiet">Send my score to someone</button></div></div>
   </form>
 </section>
 
@@ -167,6 +171,29 @@
   <p id="worderr" class="err" role="alert"></p>
   <div class="save"><button class="go">Save word</button><button type="button" data-close>Cancel</button></div>
 </form></dialog>
+<dialog id="carddlg" aria-labelledby="card-h"><h2 id="card-h">Share a picture</h2>
+  <fieldset class="seg" id="cardby"><legend class="vh">What to show</legend>
+    <label><input type="radio" name="cardby" value="day" id="card-day" checked><span>Day</span></label>
+    <label><input type="radio" name="cardby" value="month" id="card-month"><span>Month</span></label>
+    <label><input type="radio" name="cardby" value="year" id="card-year"><span>Year</span></label></fieldset>
+  <canvas id="canvas" width="1080" height="1350" role="img"></canvas>
+  <p class="soft">Shows scores and tile colours, never the words.</p>
+  <div class="save"><button class="go" id="cardsend">Share</button><button type="button" data-close>Close</button></div>
+</dialog>
+<dialog id="senddlg" aria-labelledby="send-h"><form id="sendform">
+  <h2 id="send-h">Send your score</h2>
+  <p class="soft">Fill this in and you’ll get a link to text to your friend. They won’t see your score until they’ve played.</p>
+  <label for="send-name">Your name, as your friend has it</label><input id="send-name" maxlength="16" autocomplete="off" required>
+  <label for="send-paste">Paste from Wordle’s Share button</label><textarea id="send-paste" rows="5" required></textarea>
+  <label for="send-played">Words you played (optional)</label><input id="send-played" class="caps" maxlength="60" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false">
+  <label for="send-note">Trash talk (optional)</label><input id="send-note" maxlength="120" autocomplete="off">
+  <p id="senderr" class="err" role="alert"></p>
+  <div class="save"><button class="go">Send my link</button><button type="button" data-close>Close</button></div>
+</form></dialog>
+<dialog id="indlg" aria-labelledby="in-h"><h2 id="in-h"></h2>
+  <p id="intext"></p>
+  <div class="save"><button id="incopy">Copy for my app</button><button id="inadd">Add it here</button><button type="button" data-close class="quiet">Close</button></div>
+</dialog>
 <div id="tip" hidden></div>
 <div id="toast" role="status" hidden><span></span><button id="undo">Undo</button></div>
 <script src="logic.js"></script>

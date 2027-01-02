@@ -8,6 +8,9 @@ A Wordle score tracker for two to eight friends. Paste your Wordle share text ea
 - **The year:** a day-by-day calendar, monthly champions, a year-end pace, badges that reset each January, the letters you've met, and a recap to copy.
 - **Words:** enter the words you played to put letters on the tiles and track your openers. Typed words are checked against the tiles.
 - **Word shelf:** save each day's answer to see which kinds of word trip you up, then star, tag, annotate, search and sort. Answers are typed in by hand.
+- **Undo:** step back through the last 50 changes, even after closing the app.
+- **Share a picture:** the day, month or year as an image, without the words.
+- **Scores by link:** a friend opens the site, fills in their score and sends you a link to paste in. The score is inside the link itself; nothing is uploaded. It is encoded, not encrypted.
 - **No spoilers:** today's word and everyone else's scores stay sealed until yours is in. This is a courtesy in the page, not a security feature.
 - **History:** filter, edit, delete with undo, and copy as CSV. Paste several days at once to catch up.
 
@@ -30,7 +33,7 @@ It works offline, and picks up new versions from `main` when it's online.
 
 ## Where scores live
 
-Only on that device, inside the app. Nothing is uploaded, and scores are not shared between phones. Deleting the app or clearing its website data deletes them, so use **Save or load** to keep a copy in a file now and then. Loading the file brings everything back, or moves it to a new phone.
+Only on that device, inside the app. Nothing is uploaded, and phones don't sync. A friend can send you their score as a link. Deleting the app or clearing its website data deletes them, so use **Save or load** to keep a copy in a file now and then. Loading the file brings everything back, or moves it to a new phone.
 
 Published as a Claude artifact instead, the same page uses the artifact's shared database.
 
