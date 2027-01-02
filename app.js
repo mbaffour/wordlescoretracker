@@ -33,11 +33,27 @@ function browserStore() {
   try { read(); } catch { status('This browser is blocking storage, so scores can’t be saved here.'); return null; }
   S.ready = S.canSave = true; status('Saved on this device');
   // Written to the device first, shown second: a full or blocked store is reported, not lost.
-  const commit = next => { localStorage.setItem('duel-data', JSON.stringify(Object.fromEntries(PARTS.map(p => [p, Object.fromEntries(next[p])])))); Object.assign(S, next); render(); };
+  const write = next => { localStorage.setItem('duel-data', JSON.stringify(Object.fromEntries(PARTS.map(p => [p, Object.fromEntries(next[p])])))); Object.assign(S, next); render(); };
   const all = () => Object.fromEntries(PARTS.map(p => [p, S[p]]));
+  // Every change is logged with what was there before, so mistakes can be undone later, newest first.
+  const log = () => { try { const l = JSON.parse(local.get('duel-undo')); return Array.isArray(l) ? l : []; } catch { return []; } };
+  const keep = l => { let t = JSON.stringify(l = l.slice(-50)); while (t.length > 1e6 && l.length > 1) t = JSON.stringify(l = l.slice(1)); local.set('duel-undo', t); };
+  const commit = next => {
+    const diff = PARTS.flatMap(p => [...new Set([...S[p].keys(), ...next[p].keys()])].filter(k => JSON.stringify(S[p].get(k)) !== JSON.stringify(next[p].get(k))).map(k => [`${p}/${k}`, S[p].get(k) || null, next[p].has(k)]));
+    const l = log(); if (diff.length) keep([...l, { at: Date.now(), diff }]);
+    try { write(next); } catch (e) { keep(l); throw e; }
+  };
+  const last = () => log().at(-1) || null;
+  const undo = () => {
+    const l = log(), top = l.pop(); if (!top) return null;
+    const now = all(), next = Object.fromEntries(PARTS.map(p => [p, new Map(S[p])]));
+    for (const [path, old] of top.diff) { const [part, k] = path.split('/'); old ? next[part].set(k, old) : next[part].delete(k); }
+    keep(l); try { write(next); } catch (e) { keep([...l, top]); throw e; }
+    return () => commit(now); // puts it back again
+  };
   addEventListener('storage', e => { if (e.key === 'duel-data') { read(); render(); } });
   navigator.storage?.persist?.().catch(() => {}); // ask the browser not to clear this under pressure
-  return { all, commit };
+  return { all, commit, undo, last };
 }
 const status = t => { $('status').textContent = t; };
 const why = e => e?.code === 'invalid_argument' ? 'You can view this page but not save to it. Ask its owner to invite you as an Editor.'
@@ -109,8 +125,9 @@ function render() {
   insightsView(n, L.summarise(inRange(days), list));
   yearView(n, list, days);
   wordsView(days);
-  history(n, list, days);
+  historyView(n, list, days);
   backupView();
+  undoView();
   form();
 }
 
@@ -305,7 +322,7 @@ function suggest() { // tags already in use, then a few starters
 }
 
 /* ---------- history ---------- */
-function history(n, list, days) {
+function historyView(n, list, days) {
   const opts = [['all', 'All days'], ...list.map(p => ['p' + p, `${n[p]} won`]), ['tie', 'First place shared'], ['wait', 'Missing a score'], ['noword', 'Missing the word'], ...[1, 2, 3, 4, 5, 6, 7].map(g => ['g' + g, g === 7 ? 'Someone missed (X)' : `Someone got ${g}`])];
   if (!opts.some(o => o[0] === S.show)) S.show = 'all';
   const html = opts.map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join('');
@@ -318,7 +335,7 @@ function history(n, list, days) {
   $('days').innerHTML = rows.slice(0, S.limit).map(d => {
     const w = L.winner(d), pl = L.places(d), res = w === 'tie' ? 'First shared' : w ? `${esc(n[w])} won` : d.sealed.length ? 'Sealed' : played(d) ? 'No contest' : 'No scores';
     const face = p => (d.r[p] ? L.label(d.r[p].guesses) : d.sealed.includes(p) ? '?' : '–');
-    const side = p => { const r = d.r[p], k = `${d.n}-${p}`; return `<div><b>${esc(n[p])}</b>${r ? ` ${L.label(r.guesses)}/6${Object.keys(pl).length > 1 ? `, ${ordinal(pl[p])}` : ''}${r.hard ? ', hard mode' : ''}${r.grid ? tiles(r.grid, r.words) : `<br><small>${r.words ? `Played ${r.words.join(', ')}` : 'No tile grid saved'}</small>`}${r.note ? `<p><q>${esc(r.note)}</q></p>` : ''}${S.demo ? '' : `<div class="tools"><button class="quiet" data-edit="${k}">Edit</button><button class="quiet" data-del="${k}">Delete</button></div>`}`
+    const side = p => { const r = d.r[p], k = `${d.n}-${p}`; return `<div><b>${esc(n[p])}</b>${r ? ` ${L.label(r.guesses)}/6${Object.keys(pl).length > 1 ? `, ${ordinal(pl[p])}` : ''}${r.hard ? ', hard mode' : ''}${r.grid ? tiles(r.grid, r.words) : `<br><small>${r.words ? `Played ${r.words.join(', ')}` : 'No tile grid saved'}</small>`}${r.note ? `<p><q>${esc(r.note)}</q></p>` : ''}${S.demo ? '' : `<div class="tools"><button class="quiet" data-edit="${k}">Edit</button><button class="quiet" data-del="${k}">Delete</button>${store?.commit ? `<button class="quiet" data-send="${k}">Send</button>` : ''}</div>`}`
       : d.sealed.includes(p) ? '<br><small>Sealed until you play</small>' : `<br><small>No score</small>${S.demo ? '' : `<br><button class="quiet" data-edit="${k}">Add it</button>`}`}</div>`; };
     return `<details data-n="${d.n}" ${S.open.has(d.n) ? 'open' : ''}><summary><span>${esc(L.fmtDate(d.n, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }))}<small>${d.word ? `<span class="word">${d.word.word}</span>` : `Wordle ${d.n.toLocaleString()}${d.wordSealed ? ', word hidden' : ''}`}</small></span>
       <span class="chips">${list.map(p => `<span class="p${p} ${w === p ? 'win' : ''}"><b>${face(p)}</b><em>${esc(n[p])}</em></span>`).join('')}</span><span>${res}</span></summary>
@@ -329,6 +346,7 @@ function history(n, list, days) {
 
 /* ---------- adding scores ---------- */
 function draft() {
+  if (/#s=/.test($('paste').value)) return linkDraft($('paste').value);
   const text = $('paste').value.trim(), today = L.todayPuzzle(), note = $('note').value.trim(), player = whoNow(), typed = $('word').value.trim(), said = L.splitWords($('played').value);
   let word = L.asWord(typed);
   let list;
@@ -372,6 +390,7 @@ function form() {
   $('save').textContent = d.list?.length > 1 ? `Save ${d.list.length} scores` : 'Save score';
   $('rename').disabled = !!S.demo || !S.canSave;
   if (!d.list) return void ($('preview').textContent = S.demo ? 'Leave the sample scores to add your own.' : d.error || 'Paste a result or tap a number.');
+  if (d.link) return void ($('preview').textContent = linkPreview(d, n));
   const swaps = d.list.filter(r => S.results.has(keyOf(r))).length, old = L.cleanWord(S.words.get(String(d.newest)));
   const hid = allDays().find(x => x.n === d.newest), sealed = swaps && hid?.sealed.includes(d.player);
   $('preview').textContent = (d.list.length > 1 ? `${d.list.length} days for ${n[d.player]}, ${L.fmtDate(d.list[0].puzzle)} to ${L.fmtDate(d.newest)}.`
@@ -390,7 +409,7 @@ async function change(list, text, undoable = true) {
       for (const [path, v] of list) { const [part, k] = path.split('/'); old.push([path, next[part].get(k) || null]); v ? next[part].set(k, v) : next[part].delete(k); }
       store.commit(next); before.push(...old);
     } else for (const [path, v] of list) { const [part, k] = path.split('/'), old = S[part].get(k) || null; await (v ? store.put(path, v) : store.del(path)); before.push([path, old]); }
-    toast(text, undoable ? back : null); return true;
+    toast(text, store.commit ? undoLast : undoable ? back : null); return true;
   } catch (e) {
     toast(before.length ? `${before.length} of ${list.length} changes saved. ${why(e)}` : why(e), before.length ? back : null); return false;
   } finally { saving = false; form(); }
@@ -401,8 +420,17 @@ function verdict(r) {
   return `Saved: ${point}.${w === 'tie' ? ' First place is shared.' : w ? ` ${n[w]} ${left.length ? 'is ahead' : 'wins the day'}.` : ''}${left.length && r.puzzle >= L.todayPuzzle() ? ` Waiting for ${left.length > 2 ? left.length + ' more' : left.map(p => n[p]).join(' and ')}.` : ''}`;
 }
 let toastTimer;
-function toast(text, undo) {
-  const t = $('toast'); t.firstElementChild.textContent = text; S.undo = undo || null; $('undo').hidden = !undo; t.hidden = false;
+function undoLast() {
+  try { const redo = store.undo(); if (redo) toast('Undone.', () => { redo(); toast('Put back.'); }, 'Redo'); } catch (e) { toast(why(e)); }
+}
+function undoView() {
+  const c = store?.last && !S.demo ? store.last() : null; $('undobar').hidden = !c; if (!c) return;
+  const n = names(), of = p => c.diff.filter(d => d[0].startsWith(p + '/')), res = of('results'), words = of('words'), [path, old, kept] = res[0] || words[0] || of('players')[0], k = path.split('/')[1];
+  const verb = !old ? 'added' : kept ? 'changed' : 'deleted', day = L.fmtDate(parseInt(k, 10) || 0); // says which day, never the score or word
+  $('undobar').firstElementChild.textContent = `Last change: ${res.length > 1 ? `${verb} ${res.length} scores` : res.length ? `${verb} ${n[k.split('-')[1]]}’s score for ${day}` : words.length > 1 ? `${verb} ${words.length} words` : words.length ? `${verb} the word for ${day}` : 'edited the players'}.`;
+}
+function toast(text, undo, label = 'Undo') {
+  const t = $('toast'); t.firstElementChild.textContent = text; S.undo = undo || null; $('undo').hidden = !undo; $('undo').textContent = label; t.hidden = false;
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 8000);
 }
 function setMe(p) { S.me = p; local.set('duel-me', p); const w = $('who-' + p); if (w) w.checked = true; }
@@ -425,6 +453,8 @@ const readRoster = () => $('namerows').querySelectorAll('input').forEach(i => { 
 
 /* ---------- home screen app and backups, when the page runs on its own ---------- */
 function backupView() {
+  $('sharebar').hidden = !allDays().some(played);
+  $('links').hidden = !store?.commit || !!S.demo;
   $('backup').hidden = $('data').hidden = !store?.commit || !!S.demo; if ($('backup').hidden) return;
   const at = +local.get('duel-backup'), days = Math.floor((Date.now() - at) / 864e5), any = S.results.size > 0, due = any && (!at || days >= 30);
   $('backupwhen').className = due ? 'due' : '';
@@ -434,10 +464,9 @@ function backupView() {
 async function saveBackup() {
   const body = { app: 'wordle-duel', version: 1, saved: new Date().toISOString(), ...Object.fromEntries(PARTS.map(p => [p, Object.fromEntries(S[p])])) };
   const file = new File([JSON.stringify(body)], `wordle-duel-${L.isoDate(L.todayPuzzle())}.json`, { type: 'application/json' });
-  const touch = matchMedia('(pointer:coarse)').matches;
   try {
-    if (touch && navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
-    else { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+    if (touch() && navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
+    else download(file);
   } catch (e) { if (e.name !== 'AbortError') toast('The file couldn’t be saved.'); return; }
   local.set('duel-backup', Date.now()); backupView(); toast('File ready. Keep it somewhere safe, such as Files or your email.');
 }
@@ -450,12 +479,12 @@ async function loadBackup(file) {
   for (const v of vals(data.results)) { const r = L.clean(v); if (r) { next.results.set(keyOf(r), r); count++; } }
   for (const v of vals(data.words)) { const w = L.cleanWord(v); if (w) next.words.set(String(w.puzzle), w); }
   for (const p of L.IDS) { const v = data.players?.[p], name = nameOf(v); if (name) next.players.set(p, { name, out: v.out === true }); }
-  try { store.commit(next); toast(`Loaded ${plural(count, 'score')}. Carry on where you left off.`, () => store.commit(before)); } catch (e) { toast(why(e)); }
+  try { store.commit(next); toast(`Loaded ${plural(count, 'score')}. Carry on where you left off.`, undoLast); } catch (e) { toast(why(e)); }
 }
+const installed = () => matchMedia('(display-mode:standalone)').matches || navigator.standalone === true;
 function appSetup() {
-  const installed = matchMedia('(display-mode:standalone)').matches || navigator.standalone === true;
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-  if (installed) return;
+  if (installed()) return;
   const hint = t => { $('install').firstElementChild.textContent = t; $('install').hidden = false; };
   if ('standalone' in navigator && navigator.maxTouchPoints) hint('Before adding scores, put this on your Home Screen: tap Share, then Add to Home Screen, and open it from there. The app keeps its own scores, separate from Safari.');
   let ask;
@@ -468,6 +497,118 @@ $('save-file').addEventListener('click', saveBackup);
 $('load-file').addEventListener('click', () => $('file').click());
 $('file').addEventListener('change', async () => { const f = $('file').files[0]; $('file').value = ''; if (f) await loadBackup(f); });
 
+/* ---------- picture of the standings ---------- */
+let picture = null, drawing = 0;
+const fills = p => { const e = document.createElement('i'); e.className = 'p' + p; e.hidden = true; document.body.append(e); const c = getComputedStyle(e), v = [c.getPropertyValue('--fill').trim(), c.getPropertyValue('--on').trim()]; e.remove(); return v; };
+async function drawCard() {
+  const turn = ++drawing, by = document.querySelector('[name=cardby]:checked').value, n = names(), list = ids(), days = allDays().filter(played), d = days.at(-1); if (!d) return;
+  picture = null; $('cardsend').disabled = true;
+  try { await Promise.all(['800 90px "Roboto Slab"', '700 40px "Libre Franklin"'].map(f => document.fonts.load(f))); } catch {}
+  if (turn !== drawing) return;
+  const g = $('canvas').getContext('2d'), W = 1080, H = 1350, slab = '"Roboto Slab",Rockwell,Georgia,serif', sans = '"Libre Franklin",Arial,sans-serif';
+  const text = (t, x, y, size, font, colour, max, align = 'center') => { // shrinks to fit
+    let z = size; do { g.font = `${font === slab ? 800 : 700} ${z}px ${font}`; z -= 2; } while (g.measureText(t).width > max && z > 14);
+    g.fillStyle = colour; g.textAlign = align; g.textBaseline = 'alphabetic'; g.fillText(t, x, y);
+  };
+  g.fillStyle = '#1a1523'; g.fillRect(0, 0, W, H);
+  const long = (o) => L.fmtDate(d.n, o), mine = by === 'day' ? days : days.filter(x => L.yearOf(x.n) === L.yearOf(d.n) && (by === 'year' || L.monthOf(x.n) === L.monthOf(d.n))), s = L.summarise(mine, list), rank = L.ranking(s, 'points');
+  text(by === 'day' ? `Wordle ${d.n.toLocaleString()}` : by === 'month' ? long({ month: 'long', year: 'numeric' }) : `Our ${L.yearOf(d.n)} in Wordle`, W / 2, 112, 76, slab, '#fff', 980);
+  text(by === 'day' ? long({ weekday: 'long', day: 'numeric', month: 'long' }) : `${plural(s.played.length, 'day')} played`, W / 2, 168, 34, sans, '#cfc8e0', 980);
+  const top = 210, low = H - 110, pl = L.places(d);
+  if (by === 'day') {
+    const cols = list.length < 4 ? list.length : list.length === 4 ? 2 : list.length < 7 ? 3 : 4, rows = Math.ceil(list.length / cols), h = (low - top) / rows;
+    list.forEach((p, i) => {
+      const row = Math.floor(i / cols), across = row === rows - 1 ? list.length - row * cols : cols, w = W / across, x = (i % cols) * w, y = top + row * h, [bg, on] = fills(p), r = d.r[p], k = Math.min(1, h / 700), mid = x + w / 2;
+      g.fillStyle = bg; g.fillRect(x, y, w + 1, h + 1);
+      text(n[p], mid, y + 100 * k, 62 * k + 8, slab, on, w - 48);
+      text(r ? `${L.label(r.guesses)}/6` : '–', mid, y + 270 * k, 170 * k, slab, on, w - 40);
+      text(r ? (Object.keys(pl).length > 1 ? ordinal(pl[p]) : '') : d.sealed?.includes(p) ? 'Hidden for now' : 'Not in yet', mid, y + 335 * k, 40 * k + 4, sans, on, w - 40);
+      if (r?.grid) { const c = Math.min((w - 60) / 5.3, (h - 400 * k) / 6.6, 74), gap = c * .08, left = mid - (5 * c + 4 * gap) / 2;
+        r.grid.forEach((line, a) => [...line].forEach((v, b) => { g.fillStyle = ['#3a3a3c', '#c9b458', '#54a04d'][v]; g.fillRect(left + b * (c + gap), y + 375 * k + a * (c + gap), c, c); })); }
+    });
+  } else {
+    const h = (low - top) / rank.length;
+    rank.forEach(({ id, rank: at }, i) => { const y = top + i * h, [bg, on] = fills(id), x = s.p[id], k = Math.min(1, h / 340), mid = y + h / 2;
+      g.fillStyle = bg; g.fillRect(0, y, W, h + 1);
+      text(String(at ?? '–'), 90, mid + 34 * k, 96 * k, slab, on, 100);
+      text(n[id], 170, mid + 4 * k, 78 * k + 6, slab, on, 520, 'left');
+      text(`${x.avg ? x.avg.toFixed(2) + ' attempts, ' : ''}${plural(x.wins, 'day')} won`, 172, mid + 62 * k, 32 * k + 4, sans, on, 520, 'left');
+      text(String(x.points), 1020, mid + 40 * k, 170 * k, slab, on, 300, 'right'); text(x.points === 1 ? 'point' : 'points', 1020, mid + 92 * k, 32 * k + 4, sans, on, 300, 'right'); });
+  }
+  const all = by === 'day' ? rank.map(x => `${n[x.id]} ${s.p[x.id].points}`).join('   ') : 'Wordle duel';
+  text(by === 'day' ? `Points: ${all}` : all, W / 2, H - 42, 38, sans, '#fff', 1000);
+  $('canvas').setAttribute('aria-label', by === 'day' ? `Wordle ${d.n}: ${list.map(p => `${n[p]} ${d.r[p] ? L.label(d.r[p].guesses) + '/6' : 'not in yet'}`).join(', ')}` : rank.map(x => `${n[x.id]} ${plural(s.p[x.id].points, 'point')}`).join(', '));
+  // Made ready now, because phones only allow sharing straight after a tap
+  $('canvas').toBlob(b => { if (turn !== drawing || !b) return; picture = new File([b], `wordle-${by}-${L.isoDate(d.n)}.png`, { type: 'image/png' }); $('cardsend').disabled = false; }, 'image/png');
+}
+const touch = () => matchMedia('(pointer:coarse)').matches;
+function download(file) { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+$('card').addEventListener('click', () => { $('cardsend').textContent = touch() && navigator.canShare ? 'Share' : 'Save the picture'; $('carddlg').showModal(); drawCard(); });
+$('cardby').addEventListener('change', drawCard);
+$('cardsend').addEventListener('click', async () => {
+  if (!picture) return;
+  try { if (touch() && navigator.canShare?.({ files: [picture] })) await navigator.share({ files: [picture] }); else { download(picture); toast('Picture saved.'); $('carddlg').close(); } }
+  catch (e) { if (e.name !== 'AbortError') { download(picture); } }
+});
+
+/* ---------- scores sent by link ---------- */
+const site = () => location.href.split('#')[0].split('?')[0];
+async function sendLink(url, text, done) {
+  if (touch() && navigator.share) { try { await navigator.share({ text, url }); return true; } catch (e) { if (e.name === 'AbortError') return false; } }
+  try { await navigator.clipboard.writeText(url); toast(done); return true; } catch { toast('Your browser blocked copying.'); return false; }
+}
+const sendText = puzzle => `My Wordle ${puzzle.toLocaleString()} score is in.`;
+function openSend() { $('send-name').value ||= local.get('duel-sender') || (meNow() && S.players.has(S.me) ? names()[S.me] : ''); $('senderr').textContent = ''; if (!$('senddlg').open) $('senddlg').showModal(); }
+$('sendmine').addEventListener('click', openSend);
+$('invite').addEventListener('click', () => sendLink(site() + '#send', 'Wordle duel! Send me your score here each day.', 'Invite copied. Text it to your friend.'));
+$('sendform').addEventListener('submit', async e => {
+  e.preventDefault(); const err = t => { $('senderr').textContent = t; }, name = $('send-name').value.trim(), list = L.parseShares($('send-paste').value); err('');
+  if (!name) return err('Add your name so your friend knows who it’s from.');
+  if (!list.length) return err('I can’t find a Wordle result in that. It should include a line like “Wordle 1,234 4/6”.');
+  if (list.length > 1) return err('Send one day at a time.');
+  const r = list[0], words = L.splitWords($('send-played').value), got = L.checkWords({ words, guesses: r.guesses, grid: r.grid, answer: null });
+  if (r.puzzle > L.todayPuzzle() + 1) return err('That puzzle hasn’t happened yet.');
+  if (got.error) return err(got.error);
+  local.set('duel-sender', name);
+  if (await sendLink(`${site()}#s=${L.encodeScore({ name, ...r, grid: got.grid, words, answer: got.answer, note: $('send-note').value.trim() })}`, sendText(r.puzzle), 'Link copied. Text it to your friend.')) { $('send-paste').value = $('send-played').value = $('send-note').value = ''; $('senddlg').close(); }
+});
+const playerNamed = name => { const n = names(); return ids().find(p => n[p].toLowerCase() === name.toLowerCase()) || null; };
+// Scores pasted as links. Each goes to the player with that name, or to whoever is selected.
+function linkDraft(text) {
+  const found = L.findLinks(text), today = L.todayPuzzle();
+  if (found.some(x => !x)) return { error: 'That link is damaged or incomplete. Ask for it again.' };
+  if (found.some(x => x.puzzle > today + 1)) return { error: 'That link is for a puzzle that hasn’t happened yet.' };
+  const strangers = [...new Set(found.filter(x => !playerNamed(x.name)).map(x => x.name))];
+  if (strangers.length > 1) return { error: `I don’t know ${strangers.join(' or ')}. Add them with Players, or paste one link at a time.` };
+  const map = new Map(found.map(({ name, answer, words, ...r }) => { const player = playerNamed(name) || whoNow(); return [`${r.puzzle}-${player}`, { r: { ...r, player, ...(words ? { words } : {}), at: Date.now() }, answer }]; }));
+  const rows = [...map.values()].sort((x, y) => x.r.puzzle - y.r.puzzle);
+  return { link: true, stranger: strangers[0], player: rows[0].r.player, newest: rows.at(-1).r.puzzle, list: rows.map(x => x.r), answers: rows.filter(x => x.answer && !S.words.has(String(x.r.puzzle))).map(x => [x.r.puzzle, x.answer]) };
+}
+function linkPreview(d, n) {
+  const days = allDays(), today = L.todayPuzzle(), swaps = d.list.filter(r => S.results.has(keyOf(r))).length;
+  const hide = r => r.puzzle >= today && r.player !== meNow() && !days.find(x => x.n === r.puzzle)?.r[meNow()];
+  const one = d.list[0];
+  return (d.list.length > 1 ? `${d.list.length} scores sent by link.` : `${n[one.player]}’s score for ${L.fmtDate(one.puzzle)}${hide(one) ? ', hidden until you play' : `: ${L.label(one.guesses)}/6`}.`)
+    + (d.stranger ? ` It’s from “${d.stranger}”. Check “Whose score” above.` : '') + (swaps ? ` Replaces ${swaps === 1 ? 'the score' : swaps + ' scores'} already saved.` : '');
+}
+let arrived = '';
+function readHash() {
+  const hash = location.hash; if (!/^#(s=|send$)/.test(hash) || !store?.commit) return;
+  arrived = site() + hash; window.history.replaceState(null, '', site());
+  if (hash === '#send') return openSend();
+  const x = L.findLinks(hash)[0], here = installed() || S.results.size > 0;
+  $('in-h').textContent = x ? `${x.name || 'A friend'} sent a score` : 'That link didn’t work';
+  $('intext').textContent = !x ? 'It’s damaged or incomplete. Ask your friend to send it again.'
+    : `It’s for Wordle ${x.puzzle.toLocaleString()}, ${L.fmtDate(x.puzzle)}. ${here ? 'Add it here, or copy it to paste into the app elsewhere.' : 'If you use Wordle duel from your home screen, copy it, open the app and paste it under Add a score.'}`;
+  $('incopy').hidden = $('inadd').hidden = !x; $('incopy').className = here ? '' : 'go'; $('inadd').className = here ? 'go' : '';
+  if (!$('indlg').open) $('indlg').showModal();
+}
+$('incopy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(arrived); $('intext').textContent = 'Copied. Now open Wordle duel from your home screen and paste it under Add a score.'; $('incopy').hidden = true; } catch { $('intext').textContent = 'Your browser blocked copying. Go back to the message, press and hold the link, and copy it from there.'; } });
+$('inadd').addEventListener('click', () => { $('indlg').close(); if (S.demo) demo(false); $('paste').value = arrived; pasted(); $('log').scrollIntoView(); $('save').focus({ preventScroll: true }); });
+addEventListener('hashchange', readHash);
+function pasted() { const x = L.findLinks($('paste').value)[0], p = x && playerNamed(x.name); if (p) $('who-' + p).checked = true; form(); }
+$('paste').addEventListener('input', pasted);
+
 /* ---------- events ---------- */
 $('keys').insertAdjacentHTML('beforeend', [1, 2, 3, 4, 5, 6, 7].map(g => `<button type="button" value="${g}" aria-label="${g === 7 ? 'X, didn’t get it' : g}">${L.label(g)}</button>`).join(''));
 $('keys').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.guess = +b.value; $('paste').value = ''; form(); });
@@ -475,9 +616,10 @@ $('form').addEventListener('input', form);
 $('form').addEventListener('submit', async e => {
   e.preventDefault();
   const d = draft(); if (!d.list || S.demo || !S.canSave) return;
-  if (!meNow()) setMe(d.player);
+  if (!meNow() && !d.link) setMe(d.player);
   const list = d.list.map(r => ['results/' + keyOf(r), r]), old = L.cleanWord(S.words.get(String(d.newest)));
   if (d.word && old?.word !== d.word) list.push(['words/' + d.newest, { star: false, tags: [], note: '', ...old, puzzle: d.newest, word: d.word }]);
+  for (const [k, word] of d.answers || []) list.push(['words/' + k, { puzzle: k, word, star: false, tags: [], note: '' }]);
   if (await change(list, 'Saved.')) {
     $('paste').value = $('note').value = $('date').value = $('word').value = $('played').value = ''; S.guess = null; $('day').value = '0'; $('hard').checked = false; if (meNow()) $('who-' + meNow()).checked = true;
     render(); $('toast').firstElementChild.textContent = d.list.length > 1 ? `Saved ${d.list.length} scores.` : verdict(d.list[0]);
@@ -500,12 +642,14 @@ $('days').addEventListener('toggle', e => { const n = +e.target.dataset.n; e.tar
 $('days').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.word) return openWord(+b.dataset.word);
+  if (b.dataset.send) { const r = L.clean(S.results.get(b.dataset.send)); return void sendLink(`${site()}#s=${L.encodeScore({ ...r, name: names()[r.player], answer: L.cleanWord(S.words.get(String(r.puzzle)))?.word })}`, sendText(r.puzzle), 'Link copied. Text it to your friend.'); }
   const key = b.dataset.edit || b.dataset.del, [n, p] = key.split('-');
   if (b.dataset.del) { change([['results/' + key, null]], `Deleted ${names()[p]}’s score for ${L.fmtDate(+n)}.`); return; }
   const r = L.clean(S.results.get(key));
   $('who-' + p).checked = true; $('paste').value = $('word').value = ''; S.guess = r?.guesses || null; $('hard').checked = !!r?.hard; $('note').value = r?.note || ''; $('played').value = (r?.words || []).join(' ');
   $('day').value = 'pick'; $('date').value = L.isoDate(+n); form(); $('log').scrollIntoView(); $('keys').querySelector('button').focus({ preventScroll: true });
 });
+$('undolast').addEventListener('click', undoLast);
 $('undo').addEventListener('click', () => { const u = S.undo; $('toast').hidden = true; u?.(); });
 document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
 
@@ -576,7 +720,7 @@ async function start(d) {
     for (const k of ['range', 'by']) document.querySelector(`[name=${k}][value="${d[k]}"]`).checked = true;
     if (d.wording) { suggest(); $('wordbox').showModal(); } if (d.roster) openPlayers(d.roster);
   }
-  if (!window.claude?.use) { store = browserStore(); appSetup(); return render(); }
+  if (!window.claude?.use) { store = browserStore(); appSetup(); render(); return readHash(); }
   const db = await window.claude.use('db');
   if (!db) return status('Sign in to Claude to load your shared scores.');
   store = dbStore(db);
