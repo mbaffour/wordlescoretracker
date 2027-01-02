@@ -40,10 +40,35 @@
     if (!r || !Number.isInteger(r.puzzle) || r.puzzle < 0 || !IDS.includes(r.player)) return null;
     if (!Number.isInteger(r.guesses) || r.guesses < 1 || r.guesses > FAIL) return null;
     const grid = Array.isArray(r.grid) && r.grid.length <= 6 && r.grid.every(x => /^[012]{5}$/.test(x)) ? r.grid : null;
-    return { puzzle: r.puzzle, player: r.player, guesses: r.guesses, hard: r.hard === true, grid,
+    const words = Array.isArray(r.words) && r.words.length && r.words.length <= Math.min(r.guesses, 6) && r.words.every(asWord) ? r.words.map(asWord) : null;
+    return { puzzle: r.puzzle, player: r.player, guesses: r.guesses, hard: r.hard === true, grid, words,
       note: typeof r.note === 'string' ? r.note.slice(0, 120) : '' };
   }
   const asWord = s => { const w = String(s ?? '').trim().toUpperCase(); return /^[A-Z]{5}$/.test(w) ? w : null; };
+  const splitWords = text => String(text).trim().toUpperCase().split(/[^A-Z]+/).filter(Boolean);
+
+  // Colours a guess as Wordle does: greens first, then yellows while that letter lasts.
+  function scoreGuess(guess, answer) {
+    const out = Array(5).fill(0), left = {};
+    [...answer].forEach((c, i) => { if (guess[i] === c) out[i] = 2; else left[c] = (left[c] || 0) + 1; });
+    [...guess].forEach((c, i) => { if (!out[i] && left[c]) { out[i] = 1; left[c]--; } });
+    return out.join('');
+  }
+  // Checks typed guesses against the score, the tiles and the answer, and fills in whichever can be worked out.
+  function checkWords({ words, guesses, grid, answer }) {
+    const rows = Math.min(guesses, 6), solved = guesses !== FAIL, bad = words.find(w => !asWord(w));
+    if (bad) return { error: `“${bad}” isn’t five letters.` };
+    if (words.length > rows) return { error: `That’s ${words.length} words for ${label(guesses)}/6.` };
+    const last = words.length === rows ? words[rows - 1] : null;
+    if (solved && last) { if (answer && last !== answer) return { error: `The last word you played should be the answer, ${answer}.` }; answer = last; }
+    if (answer && (solved ? words.slice(0, rows - 1) : words).includes(answer)) return { error: `${answer} is the answer, so it can’t come earlier in the list.` };
+    if (answer && words.length) {
+      const made = words.map(w => scoreGuess(w, answer)), off = grid ? made.findIndex((x, i) => x !== grid[i]) : -1;
+      if (off >= 0) return { error: `${words[off]} doesn’t match the tiles in row ${off + 1}. Check the spelling and the answer.` };
+      if (!grid && words.length === rows) grid = made;
+    }
+    return { answer: answer || null, grid };
+  }
   function parseTags(text) {
     const seen = new Map();
     for (const t of String(text).split(',')) { const v = t.trim().replace(/\s+/g, ' ').slice(0, 24); if (v && !seen.has(v.toLowerCase())) seen.set(v.toLowerCase(), v); }
@@ -159,6 +184,10 @@
     const split = id => { const t = [[0, 0], [0, 0]]; s.played.forEach(d => { if (d.r[id]) { const k = weekday(d.n) > 4 ? 1 : 0; t[k][0] += d.r[id].guesses; t[k][1]++; } }); return t[0][1] >= 5 && t[1][1] >= 4 ? t[0][0] / t[0][1] - t[1][0] / t[1][1] : 0; };
     const wk = [...s.ids].sort((x, y) => Math.abs(split(y)) - Math.abs(split(x)))[0];
     if (Math.abs(split(wk)) >= 0.3) add(wk, `${names[wk]} is ${split(wk) > 0 ? 'a weekend player' : 'sharper on weekdays'}`, `${Math.abs(split(wk)).toFixed(1)} fewer attempts on ${split(wk) > 0 ? 'Saturdays and Sundays' : 'weekdays than at weekends'}.`);
+    const near = [...s.ids].map(id => [id, tileTales(s.played, id).near]).sort((x, y) => y[1] - x[1]);
+    if (near[0][1] >= 3 && near[0][1] > (near[1]?.[1] ?? 0)) add(near[0][0], `So close, ${names[near[0][0]]}`, `${near[0][1]} guesses with four greens and one letter wrong.`);
+    const op = s.ids.flatMap(id => openers(s.played, id).filter(o => o.n >= 3).map(o => ({ id, ...o }))).sort((x, y) => x.avg - y.avg)[0];
+    if (op) add(op.id, `${op.word} works for ${names[op.id]}`, `${op.avg.toFixed(1)} attempts on average over ${op.n} days opening with it.`);
     const six = [...s.ids].sort((x, y) => p[y].dist[5] - p[x].dist[5]);
     if (p[six[0]].dist[5] >= 2 && p[six[0]].dist[5] > (six[1] ? p[six[1]].dist[5] : 0)) add(six[0], `${names[six[0]]} lives dangerously`, `Saved by the sixth guess ${p[six[0]].dist[5]} times.`);
     if (duels.length >= 5 && s.ties / duels.length >= 0.25) add(null, 'Great minds', `${Math.round(100 * s.ties / duels.length)}% of contests end with first place shared.`);
@@ -217,6 +246,43 @@
     ];
   }
 
+  /* ---------- openers, tiles and answers ---------- */
+  function openers(days, p) {
+    const map = new Map();
+    for (const d of days) {
+      const r = d.r[p], w = r?.words?.[0]; if (!w) continue;
+      const row = r.grid?.[0] || (d.word ? scoreGuess(w, d.word.word) : null), o = map.get(w) || { word: w, n: 0, sum: 0, tiles: 0, rows: 0 };
+      o.n++; o.sum += r.guesses; if (row) { o.rows++; o.tiles += [...row].filter(c => c !== '0').length; } map.set(w, o);
+    }
+    return [...map.values()].map(o => ({ word: o.word, n: o.n, avg: o.sum / o.n, tiles: o.rows ? o.tiles / o.rows : null })).sort((x, y) => y.n - x.n || x.avg - y.avg);
+  }
+
+  function tileTales(days, p) {
+    const t = { grids: 0, near: 0, blank: 0, saved: 0, second: 0, seconds: 0, typed: 0, ghosts: 0 }, green = row => [...row].filter(c => c === '2').length;
+    for (const { r: { [p]: r } } of days) {
+      if (!r?.grid) continue;
+      t.grids++;
+      t.near += r.grid.filter(row => green(row) === 4).length;
+      if (r.grid[0] === '00000') { t.blank++; if (r.guesses !== FAIL) t.saved++; }
+      if (r.grid.length > 1) { t.seconds++; t.second += green(r.grid[1]); }
+      if (r.words?.length > 1) { // letters played again after they had already come up grey
+        t.typed++; const dead = new Set(), live = new Set();
+        r.words.forEach((w, i) => { t.ghosts += new Set([...w].filter(c => dead.has(c) && !live.has(c))).size; [...w].forEach((c, k) => (r.grid[i][k] === '0' ? dead : live).add(c)); });
+      }
+    }
+    return { ...t, second: t.seconds ? t.second / t.seconds : null };
+  }
+
+  // What kind of answer gives the group trouble. Only kinds with at least three words are shown.
+  function patterns(days) {
+    const rows = days.filter(d => d.word && Object.keys(d.r).length).map(d => { const v = Object.values(d.r); return { w: d.word.word, avg: v.reduce((t, r) => t + r.guesses, 0) / v.length, lost: v.some(r => r.guesses === FAIL) }; });
+    const vowels = w => [...w].filter(c => 'AEIOU'.includes(c)).length, twin = w => new Set(w).size < 5;
+    const kinds = [['A repeated letter', x => twin(x.w)], ['Five different letters', x => !twin(x.w)], ['One vowel or none', x => vowels(x.w) < 2], ['Two vowels', x => vowels(x.w) === 2], ['Three vowels or more', x => vowels(x.w) > 2], ['Starts with a vowel', x => vowels(x.w[0]) === 1], ['Has a J, Q, X or Z', x => /[JQXZ]/.test(x.w)]]
+      .map(([name, f]) => { const g = rows.filter(f); return { name, n: g.length, avg: g.reduce((t, x) => t + x.avg, 0) / g.length }; }).filter(k => k.n >= 3);
+    const order = [...rows].sort((x, y) => x.avg - y.avg);
+    return { n: rows.length, kinds, easy: order[0] || null, hard: order.at(-1) || null, lost: rows.filter(x => x.lost).map(x => x.w) };
+  }
+
   // How often each letter has turned up in the answers you've saved
   function letterCounts(days) {
     const out = Object.fromEntries([...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(c => [c, 0]));
@@ -224,6 +290,6 @@
     return out;
   }
 
-  const api = { yearOf, monthOf, inYear, monthDays, months, titles, pace, badges, letterCounts, FAIL, IDS, MIN_DAYS, WEEKDAYS, toPuzzle, todayPuzzle, puzzleDate, weekday, isoDate, fmtDate, label, parseShares, clean, asWord, parseTags, cleanWord, toDays, seal, places, winner, summarise, ranking, insights };
+  const api = { splitWords, scoreGuess, checkWords, openers, tileTales, patterns, yearOf, monthOf, inYear, monthDays, months, titles, pace, badges, letterCounts, FAIL, IDS, MIN_DAYS, WEEKDAYS, toPuzzle, todayPuzzle, puzzleDate, weekday, isoDate, fmtDate, label, parseShares, clean, asWord, parseTags, cleanWord, toDays, seal, places, winner, summarise, ranking, insights };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Logic = api;
 })(this);

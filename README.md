@@ -6,7 +6,8 @@ A Wordle score tracker for two to eight friends. Paste your Wordle share text ea
 - **Rankings:** by points, by fewest attempts (average, with a miss counted as 7, after 3 days played) or by days won outright.
 - **Players:** add someone at any time. Removing a player hides their scores but keeps them, so they can come back.
 - **The year:** a day-by-day calendar, monthly champions, a year-end pace, badges that reset each January, the letters you've met, and a recap to copy.
-- **Word shelf:** save each day's answer, then star, tag, annotate, search and sort. Answers are typed in by hand.
+- **Words:** enter the words you played to put letters on the tiles and track your openers. Typed words are checked against the tiles.
+- **Word shelf:** save each day's answer to see which kinds of word trip you up, then star, tag, annotate, search and sort. Answers are typed in by hand.
 - **No spoilers:** today's word and everyone else's scores stay sealed until yours is in. This is a courtesy in the page, not a security feature.
 - **History:** filter, edit, delete with undo, and copy as CSV. Paste several days at once to catch up.
 
@@ -29,7 +30,7 @@ It works offline, and picks up new versions from `main` when it's online.
 
 ## Where scores live
 
-Only on that device, inside the app. Nothing is uploaded, and scores are not shared between phones. Deleting the app or clearing its website data deletes them, so use **Save a backup** now and then. **Restore from a backup** brings them back, or moves them to a new phone.
+Only on that device, inside the app. Nothing is uploaded, and scores are not shared between phones. Deleting the app or clearing its website data deletes them, so use **Save or load** to keep a copy in a file now and then. Loading the file brings everything back, or moves it to a new phone.
 
 Published as a Claude artifact instead, the same page uses the artifact's shared database.
 
