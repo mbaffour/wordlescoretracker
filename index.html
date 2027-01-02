@@ -26,7 +26,7 @@
   </div>
   <h1 id="headline">Wordle duel</h1>
   <p id="sub">The fewer attempts, the more you score.</p>
-  <p id="sharebar" hidden><button id="card">Share a picture</button></p>
+  <p id="sharebar" hidden><button id="card">Share a picture</button> <button id="finale-top" class="go" hidden></button></p>
   <p id="install" class="note" hidden><span></span> <button id="installnow" hidden>Install</button></p>
   <p id="demobar" class="note" hidden>These are made-up sample scores. Nothing here is saved. <button id="demo-off">Back to our scores</button></p>
 </header>
@@ -107,6 +107,7 @@
   <div class="head"><h2 id="yeartitle"></h2><div class="tools"><label for="yearpick" class="vh">Year</label><select id="yearpick"></select><button id="copyyear" class="quiet">Copy the recap</button></div></div>
   <p id="yearsub" class="soft"></p>
   <dl id="yearstats" class="stats"></dl>
+  <div id="finalebox"><div><h3>Season finale</h3><p id="finalesub"></p></div><button id="finale-play"></button></div>
   <div class="head tight"><h3>Day by day</h3><fieldset class="seg" id="calby"><legend class="vh">Show on the calendar</legend></fieldset></div>
   <p id="calkey" class="soft"></p>
   <div id="cal"></div>
@@ -172,6 +173,11 @@
   <p id="worderr" class="err" role="alert"></p>
   <div class="save"><button class="go">Save word</button><button type="button" data-close>Cancel</button></div>
 </form></dialog>
+<dialog id="finale" aria-label="Season finale">
+  <div id="fbar"><div id="fdots" aria-hidden="true"></div><button id="fclose" type="button">Close</button></div>
+  <div id="stage" aria-live="polite"></div>
+  <div id="fnav"><button id="fback" type="button">Back</button><span id="fcount"></span><button id="fnext" type="button">Next</button></div>
+</dialog>
 <dialog id="carddlg" aria-labelledby="card-h"><h2 id="card-h">Share a picture</h2>
   <fieldset class="seg" id="cardby"><legend class="vh">What to show</legend>
     <label><input type="radio" name="cardby" value="day" id="card-day" checked><span>Day</span></label>

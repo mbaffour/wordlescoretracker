@@ -91,6 +91,9 @@ function sample() {
   }
   const answers = [['PLUMB', ['silent letter'], 'The B got everyone', 1], ['OTTER', ['double letter'], '', 1], ['GLYPH', ['no vowels', 'nasty'], ''], ['MANGO', [], ''], ['KNACK', ['nasty', 'silent letter'], 'Two Ks and a silent one'], ['BERRY', ['double letter'], ''],
     ['OCEAN', [], ''], ['FLUTE', [], ''], ['JUMPY', ['nasty'], ''], ['HOUSE', [], ''], ['BRICK', [], ''], ['AGAIN', [], ''], ['SWEEP', ['double letter'], ''], ['POINT', [], '']];
+  for (const [i, text, up] of [[5, 'Bow down', true], [8, 'This one’s mine', false]]) { // trash talk: one backed up, one not
+    const on = Object.keys(DEMO).map(p => results.get(`${t - i}-${p}`)).filter(Boolean).sort((a, b) => a.guesses - b.guesses); (up ? on[0] : on.at(-1)).note = text;
+  }
   const filler = ['SLOTH', 'PRIDE', 'CLOUD', 'MIGHT', 'BUNCH', 'GRAPE', 'DOILY', 'WOMEN'], first = { a: ['CRANE'], b: ['STARE', 'AUDIO'], c: ['ADIEU'] };
   answers.forEach(([word, tags, note, star], i) => {
     const k = t - i; words.set(String(k), { puzzle: k, word, tags, note, star: !!star });
@@ -260,6 +263,7 @@ function yearView(n, list, days) {
   const html = MONTHS.map((name, m) => { const first = L.toPuzzle(S.year, m + 1, 1); return `<section class="mon"><h4>${esc(name)}</h4><div>${'<i></i>'.repeat(L.weekday(first))}${Array.from({ length: L.monthDays(S.year, m) }, (_, i) => cell(first + i, i + 1)).join('')}</div></section>`; }).join('');
   if ($('cal').dataset.k !== html) { $('cal').innerHTML = html; $('cal').dataset.k = html; }
 
+  finaleView(days);
   $('champs').innerHTML = Y.mon.map(({ m, s: t, top: who, done }) => `<li><span>${esc(MONTHS[m])}</span><b>${who.length === 1 ? `<i class="key p${who[0]}"></i>${esc(n[who[0]])}` : 'Level'}${done ? '' : ' leads'}</b><small>${list.map(p => `${esc(n[p])} ${t.p[p].points}`).join(', ')}</small></li>`.replace('Level leads', 'Level so far')).join('') || '<li><span></span><span class="soft">No months played yet.</span></li>';
   const c = L.letterCounts(Y.mine), max = Math.max(...Object.values(c)), words = Y.mine.filter(d => d.word).length, often = Object.keys(c).filter(k => c[k] === max);
   $('lettersub').textContent = words ? `From ${plural(words, 'saved answer')}. ${often.length < 4 ? `Most common: ${often.join(', ')}.` : ''}` : 'Save each day’s answer and this keyboard lights up.';
@@ -276,6 +280,66 @@ function recap() { // never mentions today's word
   return [`Our Wordle ${S.year}${S.year === Y.now ? ' so far' : ''}`, ...L.ranking(s, 'points').map(({ id, rank }) => `${rank ?? '–'}. ${n[id]}: ${plural(s.p[id].points, 'point')}, ${s.p[id].avg ? s.p[id].avg.toFixed(2) + ' attempts, ' : ''}${plural(s.p[id].wins, 'day')} won${Y.titles[id] ? `, ${plural(Y.titles[id], 'month')} won` : ''}`),
     ...(got.length ? ['', 'Badges', ...got.map(b => `${b.title}: ${list.filter(p => b.by[p].earned).map(p => n[p]).join(', ')}`)] : [])].join('\n');
 }
+
+/* ---------- season finale ---------- */
+let show = null; // {slides, i} while it plays
+const finaleOf = (y, days = allDays()) => L.finale(days, ids(), y, L.todayPuzzle());
+function sampleFinale() {
+  const x = sample(), list = Object.keys(DEMO), t = L.todayPuzzle(), days = L.toDays(x.results.values(), list, x.words.values());
+  const y = [L.yearOf(t), L.yearOf(t) - 1].sort((a, b) => L.inYear(days, b).length - L.inYear(days, a).length)[0];
+  return L.finale(days, list, y, t);
+}
+function finaleView(days) {
+  const now = L.yearOf(L.todayPuzzle()), m = L.monthOf(L.todayPuzzle()), F = finaleOf(S.year, days), count = L.inYear(days, S.year).filter(played).length;
+  $('finalesub').textContent = F?.done ? `${S.year} is over. Gather everyone and see how it ended.` : F ? 'The full show is ready when the year ends. Watch how it looks so far.' : `Opens after ${L.FINALE_DAYS} days of scores. ${S.year} has ${count}.`;
+  $('finale-play').textContent = F?.done ? 'Play the finale' : F ? 'Play the preview' : 'See a sample';
+  // In December and January the finale also gets a button at the top
+  const y = m === 11 ? now : m === 0 ? now - 1 : null, ready = y && finaleOf(y, days);
+  $('finale-top').hidden = !ready; if (ready) { $('finale-top').dataset.y = y; $('finale-top').textContent = `Play the ${y} ${ready.done ? 'finale' : 'preview'}`; }
+}
+function finaleSlides(F, n, sample) {
+  const out = [], add = (html, p = '') => out.push({ html, p }), say = list => list.map(p => esc(n[p])).join(', ').replace(/, ([^,]*)$/, ' and $1'), who = list => (list.length > 2 && list.length === F.s.ids.length ? 'Everyone' : say(list)), { s, y } = F, on = k => L.fmtDate(k, { day: 'numeric', month: 'long' });
+  const one = w => letters(w, true).replace('class="board"', 'class="board one"'), got = g => (g === L.FAIL ? 'missed it' : `got it in ${g}`), big = v => `<div class="huge${String(v).length > 3 ? ' long' : ''}">${v.toLocaleString()}</div>`;
+  add(`${one(String(y)).replace('one"', 'one four"')}<h2>${F.done ? 'The season finale' : 'The season so far'}</h2><p>${sample ? 'A sample, starring' : 'Starring'} ${say(s.ids)}</p>`);
+  add(`<p>Together you solved</p>${big(F.solved)}<h2>${F.solved === 1 ? 'word' : 'words'}</h2><p>That took ${plural(F.attempts, 'guess').replace('guesss', 'guesses')} over ${plural(s.played.length, 'day')}.</p>`);
+  if (F.mon.length > 1) add(`<h2>Month by month</h2><ul class="fmon">${MONTHS.map((name, m) => { const x = F.mon.find(z => z.m === m); return `<li class="${!x ? 'none' : x.top.length === 1 ? 'p' + x.top[0] : 'level'}"><small>${esc(name)}</small>${!x ? '–' : x.top.length === 1 ? esc(n[x.top[0]]) : 'Level'}</li>`; }).join('')}</ul><p>Most points in each month${F.mon.some(x => !x.done) ? ', so far' : ''}</p>`);
+  if (F.run) add(`<p>Longest solving streak</p>${big(F.run.len)}<h2>${who(F.run.who)}</h2><p>${F.run.who.length > 1 ? 'Each went that many days' : 'That many days'} in a row without a miss.</p>`, F.run.who.length === 1 ? F.run.who[0] : '');
+  if (F.openers.length) add(`<h2>Favourite openers</h2><div class="fopen">${F.openers.map(x => `<div><b>${esc(n[x.id])}</b>${letters(x.top.word, true)}<small>${plural(x.top.n, 'day')}, ${x.top.avg.toFixed(1)} attempts on average</small></div>`).join('')}</div>`);
+  if (F.shot) { const { d, r } = F.shot; add(`<p>Shot of the year</p><h2>${esc(n[r.player])} ${got(r.guesses)}</h2>${r.grid ? tiles(r.grid, r.words) : big(`${r.guesses}/6`)}<p>${esc(on(d.n))}${d.word ? `. The word was ${d.word.word}` : ''}.</p>`, r.player); }
+  if (F.hard) { const miss = F.hard.day ? Object.values(F.hard.day.r).filter(r => r.guesses === L.FAIL).map(r => r.player) : []; add(`<p>Toughest word of the year</p>${one(F.hard.w)}<h2>${F.hard.avg.toFixed(1)} attempts on average</h2><p>${miss.length ? `It beat ${who(miss)}.` : 'And still, nobody missed it.'}</p>`); }
+  const talk = (x, head) => { const rest = Object.values(x.d.r).filter(r => r.player !== x.r.player).sort((a, b) => a.guesses - b.guesses)[0]; add(`<p>${head}</p><blockquote>“${esc(x.r.note)}”</blockquote><h2>${esc(n[x.r.player])}</h2><p>${esc(on(x.d.n))}: ${esc(n[x.r.player])} ${got(x.r.guesses)}. ${esc(n[rest.player])} ${got(rest.guesses)}.</p>`, x.r.player); };
+  if (F.boast) talk(F.boast, 'Trash talk, backed up'); if (F.flop) talk(F.flop, 'Trash talk that aged badly');
+  const sole = F.lead.length === 1, c = s.p[F.lead[0]];
+  if (s.ids.length > 1) add(sole && F.margin ? `<p>First and second are separated by</p>${big(F.margin)}<h2>${F.margin === 1 ? 'point' : 'points'}</h2><p>${F.done ? 'Ready?' : 'For now.'}</p>` : `<h2>It’s level on points</h2><p>${sole ? 'So it comes down to who needed fewer attempts.' : 'And on everything else, too.'}</p>`);
+  add(`<div class="confetti" aria-hidden="true">${Array.from({ length: 44 }, (_, i) => `<i style="left:${(i * 37) % 100}%;background:${['#54a04d', '#c9b458', '#fff', '#3a3a3c'][i % 4]};animation-delay:${(i * 13 % 20) / 10}s;--r:${(i % 2 ? 1 : -1) * (200 + i * 9)}deg"></i>`).join('')}</div><p>${F.done ? `Wordle ${sole ? 'champion' : 'champions'} of ${y}` : 'In the lead'}</p><h2 class="huge long" style="font-size:min(${Math.min(24, 130 / Math.max(4, ...say(F.lead).split(' ').map(w => w.length)))}vw,${Math.round(1000 / Math.max(6, ...say(F.lead).split(' ').map(w => w.length)))}px)">${who(F.lead)}</h2><p>${plural(c.points, 'point')}${sole ? '' : ' each'}, ${c.avg.toFixed(2)} attempts on average${sole ? `, ${plural(c.wins, 'day')} won` : ''}.</p>`, sole ? F.lead[0] : '');
+  add(`<h2>${F.done ? 'Final standings' : 'Standings so far'}</h2><ol class="ftable">${F.rank.map(({ id, rank }) => `<li class="p${id}"><span>${rank ?? '–'}</span><span>${esc(n[id])}</span><span>${s.p[id].points.toLocaleString()}</span><small>${s.p[id].avg ? `${s.p[id].avg.toFixed(2)} attempts, ` : ''}${plural(s.p[id].wins, 'day')} won</small></li>`).join('')}</ol><div class="tools">${sample ? '' : '<button type="button" class="main" data-fshare>Share the picture</button>'}<button type="button" data-fagain>Play again</button></div>`);
+  return out;
+}
+function slide(i) {
+  const last = show.slides.length - 1; show.i = Math.max(0, Math.min(last, i)); const { html, p } = show.slides[show.i];
+  $('finale').className = p ? 'p' + p : ''; const fill = p ? fills(p) : ['#1a1523', '#fff']; $('finale').style.setProperty('--fill', fill[0]); $('finale').style.setProperty('--on', fill[1]);
+  $('stage').innerHTML = `<div class="slide">${html}</div>`; $('stage').scrollTop = 0;
+  $('fdots').innerHTML = show.slides.map((_, k) => `<i class="${k <= show.i ? 'on' : ''}"></i>`).join('');
+  $('fcount').textContent = `${show.i + 1} of ${last + 1}`; $('fback').disabled = !show.i; $('fback').style.visibility = show.i ? '' : 'hidden'; $('fnext').textContent = show.i === last ? 'Finish' : 'Next';
+  if (!$('finale').contains(document.activeElement) || document.activeElement === $('finale') || document.activeElement.disabled) $('fnext').focus(); // keeps the arrow keys working
+}
+function playFinale(y) {
+  const F = finaleOf(y), demo = F ? null : sampleFinale(); if (!F && !demo) return;
+  show = { y, slides: finaleSlides(F || demo, F ? names() : DEMO, !F) }; $('finale').showModal(); slide(0); $('fnext').focus();
+}
+const fstep = by => { if (by > 0 && show.i === show.slides.length - 1) return $('finale').close(); slide(show.i + by); };
+$('finale-play').addEventListener('click', () => playFinale(S.year));
+$('finale-top').addEventListener('click', e => playFinale(+e.currentTarget.dataset.y));
+$('fclose').addEventListener('click', () => $('finale').close());
+$('fnext').addEventListener('click', () => fstep(1)); $('fback').addEventListener('click', () => fstep(-1));
+$('finale').addEventListener('keydown', e => { const by = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (by && show.i + by < show.slides.length) { e.preventDefault(); fstep(by); } });
+$('finale').addEventListener('close', () => { $('stage').innerHTML = ''; show = null; });
+$('stage').addEventListener('click', e => {
+  if (e.target.closest('[data-fagain]')) return slide(0);
+  if (e.target.closest('[data-fshare]')) { const y = show.y; $('finale').close(); return openCard(y); }
+  if (e.target.closest('button') || getSelection().toString()) return;
+  const by = e.clientX < innerWidth / 3 ? -1 : 1; if (show.i + by < show.slides.length) fstep(by); // a tap on the last slide never closes it
+});
 
 /* ---------- word shelf ---------- */
 function wordsView(days) {
@@ -498,10 +562,10 @@ $('load-file').addEventListener('click', () => $('file').click());
 $('file').addEventListener('change', async () => { const f = $('file').files[0]; $('file').value = ''; if (f) await loadBackup(f); });
 
 /* ---------- picture of the standings ---------- */
-let picture = null, drawing = 0;
+let picture = null, drawing = 0, cardYear = null; // cardYear: set when sharing one particular year
 const fills = p => { const e = document.createElement('i'); e.className = 'p' + p; e.hidden = true; document.body.append(e); const c = getComputedStyle(e), v = [c.getPropertyValue('--fill').trim(), c.getPropertyValue('--on').trim()]; e.remove(); return v; };
 async function drawCard() {
-  const turn = ++drawing, by = document.querySelector('[name=cardby]:checked').value, n = names(), list = ids(), days = allDays().filter(played), d = days.at(-1); if (!d) return;
+  const turn = ++drawing, by = document.querySelector('[name=cardby]:checked').value, n = names(), list = ids(), days = allDays().filter(d => played(d) && (!cardYear || L.yearOf(d.n) === cardYear)), d = days.at(-1); if (!d) return;
   picture = null; $('cardsend').disabled = true;
   try { await Promise.all(['800 90px "Roboto Slab"', '700 40px "Libre Franklin"'].map(f => document.fonts.load(f))); } catch {}
   if (turn !== drawing) return;
@@ -543,7 +607,11 @@ async function drawCard() {
 }
 const touch = () => matchMedia('(pointer:coarse)').matches;
 function download(file) { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
-$('card').addEventListener('click', () => { $('cardsend').textContent = touch() && navigator.canShare ? 'Share' : 'Save the picture'; $('carddlg').showModal(); drawCard(); });
+function openCard(y) {
+  cardYear = y; $('cardby').hidden = !!y; if (y) $('card-year').checked = true;
+  $('cardsend').textContent = touch() && navigator.canShare ? 'Share' : 'Save the picture'; $('carddlg').showModal(); drawCard();
+}
+$('card').addEventListener('click', () => openCard(null));
 $('cardby').addEventListener('change', drawCard);
 $('cardsend').addEventListener('click', async () => {
   if (!picture) return;

@@ -180,3 +180,19 @@ test('a real shared result', () => {
   assert.deepEqual(x, { puzzle: 2022, guesses: 5, hard: false, grid: ['01000', '10100', '01210', '00222', '22222'] });
   assert.equal(L.isoDate(x.puzzle), '2027-01-01'); assert.equal(L.pointsFor(x.guesses), 2);
 });
+
+test('season finale tells the story of one year', () => {
+  const at = (m, d) => L.toPuzzle(2027, m, d), list = [];
+  for (let i = 1; i <= 8; i++) list.push(r(at(1, i), 'a', 3), r(at(1, i), 'b', i === 4 ? 7 : 4));
+  list.push(r(at(2, 1), 'a', 6, { note: 'Too easy' }), r(at(2, 1), 'b', 2, { note: 'Watch this' }), r(L.toPuzzle(2026, 12, 31), 'b', 1));
+  const words = [1, 2, 3, 4].map((d, i) => ({ puzzle: at(1, d), word: ['CRANE', 'SLATE', 'MOIST', 'NINNY'][i] })), days = L.toDays(list, AB, words);
+  const f = L.finale(days, AB, 2027, at(2, 1));
+  assert.deepEqual(f.lead, ['a']); assert.equal(f.s.p.a.points, 8 * 4 + 1); assert.equal(f.margin, 33 - (7 * 3 + 5)); assert.equal(f.done, false);
+  assert.deepEqual(f.run, { len: 8, who: ['a'] }); assert.equal(f.solved, 17); assert.equal(f.attempts, 24 + 28 + 6 + 8);
+  assert.equal(f.hard.w, 'NINNY'); assert.equal(f.shot.r.player, 'b'); assert.equal(f.shot.r.guesses, 2); // last year's 1 is not this season's
+  assert.equal(f.flop.r.note, 'Too easy'); assert.equal(f.boast.r.note, 'Watch this');
+  assert.equal(L.finale(days, AB, 2026, at(2, 1)), null);
+  assert.equal(L.finale(days, AB, 2027, at(12, 31)).done, false); assert.equal(L.finale(days, AB, 2027, at(12, 31) + 1).done, true);
+  const end = [...list, r(at(12, 31), 'a', 3), r(at(12, 31), 'b', 3)];
+  assert.equal(L.finale(L.toDays(end, AB), AB, 2027, at(12, 31)).done, true);
+});
