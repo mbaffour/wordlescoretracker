@@ -116,3 +116,36 @@ test('letters are counted from saved answers', () => {
   const c = L.letterCounts(L.toDays([], AB, [{ puzzle: 1, word: 'otter' }, { puzzle: 2, word: 'slate' }]));
   assert.equal(c.T, 3); assert.equal(c.Z, 0);
 });
+
+test('guesses are coloured as Wordle does, including repeats', () => {
+  assert.equal(L.scoreGuess('CRANE', 'CRANE'), '22222');
+  assert.equal(L.scoreGuess('SPEED', 'ABIDE'), '00101');
+  assert.equal(L.scoreGuess('ALLOY', 'LLAMA'), '12100');
+  assert.equal(L.scoreGuess('OTTER', 'TROUT'), '11101');
+});
+
+test('typed words are checked and fill in the gaps', () => {
+  const c = x => L.checkWords({ grid: null, answer: null, ...x });
+  assert.deepEqual(c({ words: ['CRANE', 'SLATE'], guesses: 2 }), { answer: 'SLATE', grid: ['00202', '22222'] });
+  assert.deepEqual(c({ words: ['CRANE'], guesses: 4 }), { answer: null, grid: null });
+  assert.match(c({ words: ['CRAN'], guesses: 4 }).error, /five letters/);
+  assert.match(c({ words: ['CRANE', 'SLATE'], guesses: 1 }).error, /2 words for 1/);
+  assert.match(c({ words: ['CRANE', 'SLATE'], guesses: 2, answer: 'PLATE' }).error, /should be the answer/);
+  assert.match(c({ words: ['SLATE'], guesses: 3, answer: 'SLATE' }).error, /earlier/);
+  assert.match(c({ words: ['CRANE'], guesses: 2, answer: 'SLATE', grid: ['00000', '22222'] }).error, /row 1/);
+  assert.equal(c({ words: ['A', 'B', 'C', 'D', 'E', 'F'].map(x => x.repeat(5)), guesses: 7, answer: 'SLATE' }).grid.length, 6);
+});
+
+test('openers, tile tales and answer patterns', () => {
+  const day = (n, g, words, w) => [r(n, 'a', g, { words, grid: words.map(x => L.scoreGuess(x, w)) })];
+  const days = L.toDays([...day(1, 3, ['CRANE', 'PLATE', 'SLATE'], 'SLATE'), ...day(2, 2, ['CRANE', 'MOIST'], 'MOIST'), ...day(3, 3, ['STARE', 'CLOCK', 'MUMMY'], 'MUMMY')], AB,
+    [{ puzzle: 1, word: 'SLATE' }, { puzzle: 2, word: 'MOIST' }, { puzzle: 3, word: 'MUMMY' }]);
+  assert.deepEqual(L.openers(days, 'a')[0], { word: 'CRANE', n: 2, avg: 2.5, tiles: 1 });
+  const t = L.tileTales(days, 'a');
+  assert.equal(t.near, 1); assert.equal(t.blank, 2); assert.equal(t.saved, 2); assert.equal(t.ghosts, 0);
+  const p = L.patterns(days);
+  assert.equal(p.n, 3); assert.equal(p.easy.w, 'MOIST'); assert.deepEqual(p.lost, []);
+  assert.equal(L.patterns([]).hard, null);
+  assert.deepEqual(L.clean(r(1, 'a', 2, { words: ['crane', 'SLATE'] })).words, ['CRANE', 'SLATE']);
+  assert.equal(L.clean(r(1, 'a', 2, { words: ['<b>'] })).words, null);
+});

@@ -21,6 +21,7 @@
     <div class="tools">
       <fieldset class="seg" id="me"><legend>I am</legend></fieldset>
       <button id="rename" class="quiet">Players</button>
+      <button id="data" class="quiet" hidden>Save or load</button>
     </div>
   </div>
   <h1 id="headline">Wordle duel</h1>
@@ -49,14 +50,20 @@
           <div id="datebox" hidden><label for="date">Date</label><input type="date" id="date" min="2021-06-19"></div>
           <label class="check"><input type="checkbox" id="hard"> Hard mode</label>
         </div>
-        <div class="row">
-          <div class="wordbox"><label for="word">The word (optional)</label>
-          <input id="word" class="caps" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
-          <div class="grow"><label for="note">Trash talk (optional)</label>
-          <input id="note" maxlength="120" autocomplete="off" placeholder="Read it and weep"></div>
-        </div>
+        <label for="note">Trash talk (optional)</label>
+        <input id="note" maxlength="120" autocomplete="off" placeholder="Read it and weep">
       </div>
     </div>
+    <fieldset id="wordsin"><legend>The words (optional)</legend>
+      <div class="row">
+        <div class="wordbox"><label for="word">The answer</label>
+        <input id="word" class="caps" maxlength="5" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false"></div>
+        <div class="grow"><label for="played">Words you played, in order</label>
+        <input id="played" class="caps" maxlength="60" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" aria-describedby="playedhelp"></div>
+      </div>
+      <div id="playedboard"></div>
+      <small id="playedhelp">Put a space between words. Just your first word is enough to track your opener.</small>
+    </fieldset>
     <div class="save"><button class="go" id="save" disabled>Save score</button><p id="preview" aria-live="polite">Paste a result or tap a number.</p></div>
   </form>
 </section>
@@ -83,6 +90,7 @@
     <figure id="racefig"><figcaption><h3 id="racetitle"></h3><p id="racesub"></p></figcaption><div class="legend"></div>
       <div id="race" tabindex="0" role="img"></div></figure>
     <ul id="facts"></ul>
+    <div id="talesbox"><h3>Tile tales</h3><p class="soft">From the days with a tile grid</p><div class="scroll" tabindex="0" role="region" aria-label="Tile tales table"><table id="tales"></table></div></div>
     <div class="two">
       <figure><figcaption><h3>Attempts needed</h3><p>Tap a row to see those days in the history</p></figcaption><div class="legend"></div><div id="dist"></div></figure>
       <figure><figcaption><h3>Days won by weekday</h3><p>The grey part is days with first place shared</p></figcaption><div class="legend"></div><div id="week"></div></figure>
@@ -93,7 +101,7 @@
 <section class="band" id="year">
   <div class="head"><h2 id="yeartitle"></h2><div class="tools"><label for="yearpick" class="vh">Year</label><select id="yearpick"></select><button id="copyyear" class="quiet">Copy the recap</button></div></div>
   <p id="yearsub" class="soft"></p>
-  <dl id="yearstats"></dl>
+  <dl id="yearstats" class="stats"></dl>
   <div class="head tight"><h3>Day by day</h3><fieldset class="seg" id="calby"><legend class="vh">Show on the calendar</legend></fieldset></div>
   <p id="calkey" class="soft"></p>
   <div id="cal"></div>
@@ -106,8 +114,14 @@
 </section>
 
 <section class="band alt" id="words">
-  <div class="head"><h2>The word shelf</h2><button id="addword">Add a word</button></div>
+  <div class="head"><h2>Your words</h2><button id="addword">Add a word</button></div>
   <p id="wordsub" class="soft"></p>
+  <dl id="wordstats" class="stats"></dl>
+  <div class="two" id="wordlab">
+    <div><h3>Opening words</h3><p class="soft" id="opensub"></p><div id="openers"></div></div>
+    <div><h3>What trips you up</h3><p class="soft" id="kindsub"></p><div id="kinds"></div></div>
+  </div>
+  <h3 id="shelfhead">The word shelf</h3>
   <div class="row" id="wordtools">
     <div class="grow"><label for="find">Search words, tags and notes</label><input id="find" type="search" autocomplete="off"></div>
     <div><label for="sort">Sort</label><select id="sort"><option value="new">Newest</option><option value="az">A to Z</option><option value="hard">Hardest for us</option><option value="easy">Easiest for us</option></select></div>
@@ -125,10 +139,11 @@
   <div id="days"></div>
   <button id="more" hidden>Show older days</button>
   <div id="backup" hidden>
-    <h3>Keep your scores safe</h3>
-    <p class="soft">They’re stored only on this device, in this app. Deleting the app, or clearing its website data, deletes them. A backup file brings them back, or moves them to a new phone.</p>
+    <h2>Save or load your data</h2>
+    <p>Your scores save on this device as you go. A saved file is your safety copy: load it after deleting the app, or on a new phone, and carry on where you left off.</p>
+    <p class="soft">The file holds every score, word, tag and player. Loading adds it to what’s already here; where both have the same day, the file wins.</p>
     <p id="backupwhen"></p>
-    <div class="tools"><button id="save-file">Save a backup</button><button id="load-file" class="quiet">Restore from a backup</button></div>
+    <div class="tools"><button id="save-file" class="go">Save to a file</button><button id="load-file">Load a file</button></div>
     <input type="file" id="file" accept=".json,application/json" hidden>
   </div>
 </section>
