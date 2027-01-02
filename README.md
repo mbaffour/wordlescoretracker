@@ -9,6 +9,7 @@ A Wordle score tracker for two to eight friends. Paste your Wordle share text ea
 - **Words:** enter the words you played to put letters on the tiles and track your openers. Typed words are checked against the tiles.
 - **Word shelf:** save each day's answer to see which kinds of word trip you up, then star, tag, annotate, search and sort. Answers are typed in by hand.
 - **Undo:** step back through the last 50 changes, even after closing the app.
+- **Season finale:** a slideshow of the year, ending with the champion. It opens as a preview after 7 days of scores.
 - **Share a picture:** the day, month or year as an image, without the words.
 - **Scores by link:** a friend opens the site, fills in their score and sends you a link to paste in. The score is inside the link itself; nothing is uploaded. It is encoded, not encrypted.
 - **No spoilers:** today's word and everyone else's scores stay sealed until yours is in. This is a courtesy in the page, not a security feature.

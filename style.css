@@ -157,3 +157,22 @@ dialog form{display:grid;gap:6px}dialog h2{margin-bottom:12px}dialog form>input{
 #undobar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;border:2px solid var(--line);border-radius:6px;padding:8px 8px 8px 14px}#undobar p{flex:1 1 200px}
 .pastebtn{display:block;margin-bottom:8px}
 .side{container-type:inline-size}.side .score.long{font-size:min(7rem,34cqi)}
+
+/* season finale */
+#finalebox{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between;background:#1a1523;color:#fff;border-radius:8px;padding:20px 22px;margin:28px 0}#finalebox p{color:#cfc8e0;max-width:56ch}#finale-play{background:#fff;color:#1a1523;border-color:#fff}
+#finale{--fill:#1a1523;--on:#fff;width:100vw;height:100dvh;max-width:none;max-height:none;border-radius:0;padding:max(14px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left));background:var(--fill);color:var(--on)}
+#finale[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+#finale :focus-visible{outline-color:currentColor}#finale button{background:none;color:inherit;border-color:currentColor}#finale #fnext,#finale .main{background:var(--on);color:var(--fill);border-color:var(--on)}#finale #fclose{border-color:transparent;text-decoration:underline;text-underline-offset:3px}
+#fbar{display:flex;align-items:center;gap:12px}#fdots{flex:1;display:flex;gap:4px}#fdots i{flex:1;height:5px;border-radius:3px;background:currentColor;opacity:.3}#fdots i.on{opacity:1}
+#fnav{display:flex;align-items:center;justify-content:space-between;max-width:720px;width:100%;margin:0 auto;font-weight:600}#fnav button{min-width:96px}
+#stage{overflow:hidden auto;display:grid;cursor:pointer;user-select:none}
+.slide{margin:auto;width:100%;max-width:720px;text-align:center;display:grid;justify-items:center;gap:18px;padding:20px 0}.slide>*{animation:rise .5s both cubic-bezier(.2,.8,.3,1)}.slide>:nth-child(2){animation-delay:.18s}.slide>:nth-child(3){animation-delay:.36s}.slide>:nth-child(n+4){animation-delay:.54s}
+@keyframes rise{from{opacity:0;transform:translateY(22px)}}
+.slide h2{font-size:clamp(30px,7vw,54px);max-width:100%}.slide p{font-size:clamp(17px,2.4vw,21px);max-width:34em}.slide .huge{font:800 clamp(110px,30vw,230px)/.95 var(--slab);letter-spacing:-.03em}.slide .huge.long{font-size:clamp(76px,22vw,190px)}
+.slide .board{width:min(300px,70vw,38vh);margin:0}.slide .board.one{width:min(460px,100%)}.slide .board.one .t{font-size:clamp(28px,8vw,48px)}.slide .board .t{font-family:var(--slab)}.slide .board.four{grid-template-columns:repeat(4,1fr);width:min(368px,80%)}.slide small{color:inherit}
+.slide blockquote{margin:0;font:800 clamp(28px,7vw,52px)/1.15 var(--slab);overflow-wrap:anywhere}
+.fmon{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;width:100%;padding:0;list-style:none}.fmon li{padding:10px 6px;border-radius:6px;background:var(--fill,#3a3448);color:var(--on,#fff);min-height:68px;display:grid;align-content:center;font-weight:600;font-size:clamp(13px,3vw,16px);line-height:1.3;overflow-wrap:anywhere}.fmon li.level{background:#4a4359;color:#fff}.fmon li.none{background:#2a2436;color:#aaa3bb}.fmon small{color:inherit;font-weight:400}
+.ftable{width:100%;display:grid;gap:6px;padding:0;list-style:none;text-align:left}.ftable li{display:grid;grid-template-columns:1.6em minmax(0,1fr) auto;gap:2px 10px;align-items:center;padding:12px 16px;border-radius:6px;background:var(--fill);color:var(--on);font:800 clamp(20px,4vw,28px)/1.2 var(--slab);overflow-wrap:anywhere}.ftable small{grid-column:2/-1;color:inherit;font:400 15px/1.4 "Libre Franklin",Arial,sans-serif}
+.fopen{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:22px;width:100%}.fopen>div{display:grid;gap:8px;justify-items:center}.fopen .board{width:min(210px,100%)}
+.confetti{position:fixed;inset:0;pointer-events:none;overflow:hidden;animation:none!important}.confetti i{position:absolute;top:-30px;width:18px;height:18px;border-radius:2px;opacity:0;animation:drop 3.2s linear both}@keyframes drop{0%{opacity:1}90%{opacity:1}to{opacity:0;transform:translateY(108vh) rotate(var(--r))}}
+@media(prefers-reduced-motion:reduce){.confetti{display:none}}

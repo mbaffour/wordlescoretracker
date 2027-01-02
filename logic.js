@@ -269,6 +269,31 @@
     ];
   }
 
+  // The story of one year, for the season finale. Parts without enough behind them are null.
+  const FINALE_DAYS = 7;
+  function finale(all, ids, y, today) {
+    const days = inYear(all, y), s = summarise(days, ids), end = toPuzzle(y, 12, 31), last = days.find(d => d.n === end);
+    if (s.played.length < FINALE_DAYS) return null;
+    const rank = ranking(s, 'points'), lead = rank.filter(x => x.rank === 1).map(x => x.id), P = patterns(days), mon = months(days, ids, y, today);
+    const most = Math.max(...ids.map(p => s.p[p].best)), turns = [];
+    for (const d of s.duels) for (const r of Object.values(d.r)) { // gap: how far behind the best of the others
+      const gap = r.guesses - Math.min(...Object.values(d.r).filter(x => x.player !== r.player).map(x => x.guesses));
+      turns.push({ d, r, gap });
+    }
+    const pick = (list, less) => list.reduce((m, x) => (!m || less(x, m) ? x : m), null), notes = turns.filter(x => x.r.note);
+    const solo = s.played.flatMap(d => Object.values(d.r).map(r => turns.find(t => t.r === r) || { d, r, gap: 0 }));
+    const shot = pick(solo.filter(x => x.r.guesses <= 3), (x, m) => x.r.guesses < m.r.guesses || (x.r.guesses === m.r.guesses && x.gap < m.gap));
+    return {
+      y, s, rank, lead, mon, shot, done: today > end || (today === end && ids.every(p => last?.r[p])),
+      margin: lead.length === 1 && rank[1]?.rank ? s.p[lead[0]].points - s.p[rank[1].id].points : 0,
+      attempts: s.played.reduce((t, d) => t + Object.values(d.r).reduce((u, r) => u + Math.min(r.guesses, 6), 0), 0), solved: ids.reduce((t, p) => t + s.p[p].got, 0),
+      run: most >= 3 ? { len: most, who: ids.filter(p => s.p[p].best === most) } : null,
+      hard: P.n >= 3 ? { ...P.hard, day: days.find(d => d.word?.word === P.hard.w) } : null,
+      flop: pick(notes.filter(x => x.gap > 0), (x, m) => x.gap > m.gap), boast: pick(notes.filter(x => x.gap < 0), (x, m) => x.gap < m.gap),
+      openers: ids.map(p => ({ id: p, top: openers(days, p)[0] })).filter(x => x.top?.n >= 2),
+    };
+  }
+
   /* ---------- openers, tiles and answers ---------- */
   function openers(days, p) {
     const map = new Map();
@@ -313,6 +338,6 @@
     return out;
   }
 
-  const api = { pointsFor, encodeScore, decodeScore, findLinks, splitWords, scoreGuess, checkWords, openers, tileTales, patterns, yearOf, monthOf, inYear, monthDays, months, titles, pace, badges, letterCounts, FAIL, IDS, MIN_DAYS, WEEKDAYS, toPuzzle, todayPuzzle, puzzleDate, weekday, isoDate, fmtDate, label, parseShares, clean, asWord, parseTags, cleanWord, toDays, seal, places, winner, summarise, ranking, insights };
+  const api = { FINALE_DAYS, finale, pointsFor, encodeScore, decodeScore, findLinks, splitWords, scoreGuess, checkWords, openers, tileTales, patterns, yearOf, monthOf, inYear, monthDays, months, titles, pace, badges, letterCounts, FAIL, IDS, MIN_DAYS, WEEKDAYS, toPuzzle, todayPuzzle, puzzleDate, weekday, isoDate, fmtDate, label, parseShares, clean, asWord, parseTags, cleanWord, toDays, seal, places, winner, summarise, ranking, insights };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Logic = api;
 })(this);
