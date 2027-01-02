@@ -83,3 +83,36 @@ test('words and tags are tidied; malformed data is dropped', () => {
   assert.deepEqual(L.cleanWord({ puzzle: 1, word: 'slate', tags: 'x', star: 1 }), { puzzle: 1, word: 'SLATE', star: false, note: '', tags: [] });
   assert.equal(L.toDays([null, r(1, 'z', 3), r(1, 'a', 9), r('1', 'a', 3), r(1, 'a', '<b>')], ABC).length, 0);
 });
+
+test('months: champions, unfinished months and titles', () => {
+  const at = (m, d) => L.toPuzzle(2027, m, d), today = at(2, 10);
+  const days = L.toDays([r(at(1, 1), 'a', 3), r(at(1, 1), 'b', 4), r(at(1, 31), 'a', 3), r(at(2, 1), 'b', 2), r(L.toPuzzle(2026, 12, 31), 'b', 1)], AB);
+  const m = L.months(days, AB, 2027, today);
+  assert.deepEqual(m.map(x => [x.m, x.top, x.done]), [[0, ['a'], true], [1, ['b'], false]]);
+  assert.deepEqual(L.titles(m, AB), { a: 1, b: 0 });
+  assert.equal(L.inYear(days, 2026).length, 1);
+  assert.equal(L.monthDays(2028, 1), 29);
+});
+
+test('year pace needs a week and only covers the current year', () => {
+  const at = d => L.toPuzzle(2027, 1, d), ten = L.toDays(Array.from({ length: 10 }, (_, i) => [r(at(i + 1), 'a', 3), r(at(i + 1), 'b', i % 2 ? 7 : 4)]).flat(), AB);
+  assert.deepEqual(L.pace(ten, AB, 2027, at(10)), { a: 365, b: 183 });
+  assert.equal(L.pace(ten.slice(0, 3), AB, 2027, at(3)), null);
+  assert.equal(L.pace(ten, AB, 2026, at(10)), null);
+});
+
+test('badges: earned, counted and in progress', () => {
+  const s0 = L.toPuzzle(2027, 2, 1); // a Monday; February 2027 is exactly four weeks
+  const list = Array.from({ length: 28 }, (_, i) => r(s0 + i, 'a', i ? 3 : 1)).concat(Array.from({ length: 6 }, (_, i) => r(s0 + i, 'b', 6)));
+  const b = Object.fromEntries(L.badges(L.toDays(list, AB), AB).map(x => [x.id, x.by]));
+  assert.equal(b.ace.a.earned, true); assert.equal(b.ace.b.earned, false);
+  assert.equal(b.week.a.times, 4); assert.deepEqual([b.week.b.value, b.week.b.earned], [6, false]);
+  assert.equal(b.month.a.earned, true); assert.deepEqual([b.month.b.value, b.month.b.goal], [6, 28]);
+  assert.equal(b.hat.a.earned, true); assert.equal(b.big.a.value, 5); assert.equal(b.six.b.earned, true);
+  for (const x of L.badges([], ABC)) for (const p of ABC) assert.equal(x.by[p].earned, false);
+});
+
+test('letters are counted from saved answers', () => {
+  const c = L.letterCounts(L.toDays([], AB, [{ puzzle: 1, word: 'otter' }, { puzzle: 2, word: 'slate' }]));
+  assert.equal(c.T, 3); assert.equal(c.Z, 0);
+});

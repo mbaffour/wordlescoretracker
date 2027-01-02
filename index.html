@@ -90,7 +90,22 @@
   </div>
 </section>
 
-<section class="band" id="words">
+<section class="band" id="year">
+  <div class="head"><h2 id="yeartitle"></h2><div class="tools"><label for="yearpick" class="vh">Year</label><select id="yearpick"></select><button id="copyyear" class="quiet">Copy the recap</button></div></div>
+  <p id="yearsub" class="soft"></p>
+  <dl id="yearstats"></dl>
+  <div class="head tight"><h3>Day by day</h3><fieldset class="seg" id="calby"><legend class="vh">Show on the calendar</legend></fieldset></div>
+  <p id="calkey" class="soft"></p>
+  <div id="cal"></div>
+  <div class="two" id="yeartwo">
+    <div><h3>Monthly champions</h3><p class="soft">Most points in the month, then fewest attempts</p><ul id="champs"></ul></div>
+    <div><h3>Letters you’ve met</h3><p class="soft" id="lettersub"></p><div id="letters" role="img"></div></div>
+  </div>
+  <h3>Badges</h3><p class="soft" id="badgesub"></p>
+  <ul id="badges"></ul>
+</section>
+
+<section class="band alt" id="words">
   <div class="head"><h2>The word shelf</h2><button id="addword">Add a word</button></div>
   <p id="wordsub" class="soft"></p>
   <div class="row" id="wordtools">
@@ -102,7 +117,7 @@
   <button id="morewords" hidden>Show more words</button>
 </section>
 
-<section class="band alt" id="history">
+<section class="band" id="history">
   <div class="head"><h2>Every day so far</h2>
     <div class="tools"><label for="show" class="vh">Show</label>
       <select id="show"></select>

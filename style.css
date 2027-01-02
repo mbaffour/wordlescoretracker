@@ -94,6 +94,23 @@ table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
 #rank .name b{display:inline-block;width:1.7em;font:800 20px/1 var(--slab)}
 #rank .on{font-weight:700;font-size:19px}
 
+/* year */
+#year{display:grid;gap:12px}#year>h3{margin-top:28px}#year .tight{margin-top:24px;margin-bottom:0!important}
+#yearstats{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:20px 28px;margin:16px 0 0}#yearstats div{border-top:3px solid var(--ink);padding-top:10px}
+#yearstats dt{color:var(--soft);font-size:14px}#yearstats dd{margin:0;font:800 clamp(26px,4vw,36px)/1.15 var(--slab);overflow-wrap:anywhere}#yearstats small{display:block;font:14px/1.4 "Libre Franklin",Arial,sans-serif}
+#calkey span{margin-right:14px}
+#cal{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:22px 20px;margin-top:6px}
+.mon h4{margin:0 0 6px;font-size:15px}.mon div{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
+.mon span,.mon button{aspect-ratio:1;min-height:0;padding:0;border:0;border-radius:3px;display:grid;place-items:center;font:600 13px/1 "Libre Franklin",Arial,sans-serif;background:none;color:var(--soft)}
+.mon span{opacity:.55}.mon button{color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--tie)}.mon button:hover{outline:2px solid var(--ink)}
+.mon .tie{background:var(--tie);box-shadow:none}.mon .win{background:var(--fill);color:var(--on);box-shadow:none}.mon .heat{background:color-mix(in oklab,var(--c0) var(--m),var(--bg));box-shadow:none}.mon .now{outline:2px solid var(--ink)}
+#yeartwo{margin-top:28px}#champs{list-style:none;margin-top:10px}#champs li{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:10px;align-items:center;min-height:44px;border-bottom:1px solid var(--line)}#champs b{overflow-wrap:anywhere}#champs small{text-align:right}
+#letters{display:grid;gap:5px;margin-top:14px;max-width:460px}#letters div{display:flex;gap:4px;justify-content:center}
+#letters span{flex:0 1 42px;height:52px;border-radius:4px;display:grid;place-content:center;text-align:center;font-weight:700;line-height:1.1;background:color-mix(in oklab,#54a04d var(--m),var(--alt))}#letters small{font-weight:400;font-size:13px;color:var(--ink)}
+#badges{list-style:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:16px;margin-top:6px}
+#badges li{border:2px solid var(--line);border-radius:8px;padding:16px;display:grid;gap:6px;align-content:start}#badges .got{background:#c9b458;border-color:#c9b458;color:#1c1700}#badges b{font:800 19px/1.2 var(--slab)}#badges .got .key{box-shadow:0 0 0 2px #fff}
+#badges p{font-size:15px}#badges .who{display:flex;flex-wrap:wrap;gap:2px 14px;font-weight:600}#badges meter{width:100%;height:10px}
+
 /* words */
 #wordtools label{display:block;font-weight:600;margin-bottom:6px}#words .head{margin-bottom:8px}#wordtools{margin:20px 0 14px}.grow{flex:1 1 220px}.wordbox{flex:0 1 170px}
 .caps{text-transform:uppercase;letter-spacing:.14em;font-weight:700!important}

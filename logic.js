@@ -153,12 +153,77 @@
     if (gapOf(big) >= 2) { const o = order(big); add(o[0].player, `Biggest win: ${names[o[0].player]}, by ${gapOf(big)}`, `${label(o[0].guesses)} against ${label(o[1].guesses)} from ${names[o[1].player]} on ${fmtDate(big.n)}.`); }
     const mean = d => { const v = Object.values(d.r); return v.reduce((t, r) => t + r.guesses, 0) / v.length; }, hard = duels.reduce((m, d) => (mean(d) >= mean(m) ? d : m));
     if (duels.length >= 5 && mean(hard) >= 5) add(null, `Toughest word: ${hard.word ? hard.word.word : fmtDate(hard.n)}`, `${mean(hard).toFixed(1)} attempts on average${hard.word ? ` on ${fmtDate(hard.n)}` : `, Wordle ${hard.n.toLocaleString()}`}.`);
+    const spread = id => { const d = p[id].dist, m = p[id].avg; return Math.sqrt(d.reduce((t, c, i) => t + c * (i + 1 - m) ** 2, 0) / p[id].played); };
+    const steady = s.ids.filter(id => p[id].played >= 10).sort((x, y) => spread(x) - spread(y));
+    if (steady.length >= 2 && spread(steady.at(-1)) - spread(steady[0]) >= 0.15) add(steady[0], `${names[steady[0]]} is the steady one`, `Scores stay closest to their own average. ${names[steady.at(-1)]} swings the most.`);
+    const split = id => { const t = [[0, 0], [0, 0]]; s.played.forEach(d => { if (d.r[id]) { const k = weekday(d.n) > 4 ? 1 : 0; t[k][0] += d.r[id].guesses; t[k][1]++; } }); return t[0][1] >= 5 && t[1][1] >= 4 ? t[0][0] / t[0][1] - t[1][0] / t[1][1] : 0; };
+    const wk = [...s.ids].sort((x, y) => Math.abs(split(y)) - Math.abs(split(x)))[0];
+    if (Math.abs(split(wk)) >= 0.3) add(wk, `${names[wk]} is ${split(wk) > 0 ? 'a weekend player' : 'sharper on weekdays'}`, `${Math.abs(split(wk)).toFixed(1)} fewer attempts on ${split(wk) > 0 ? 'Saturdays and Sundays' : 'weekdays than at weekends'}.`);
     const six = [...s.ids].sort((x, y) => p[y].dist[5] - p[x].dist[5]);
     if (p[six[0]].dist[5] >= 2 && p[six[0]].dist[5] > (six[1] ? p[six[1]].dist[5] : 0)) add(six[0], `${names[six[0]]} lives dangerously`, `Saved by the sixth guess ${p[six[0]].dist[5]} times.`);
     if (duels.length >= 5 && s.ties / duels.length >= 0.25) add(null, 'Great minds', `${Math.round(100 * s.ties / duels.length)}% of contests end with first place shared.`);
     return out;
   }
 
-  const api = { FAIL, IDS, MIN_DAYS, WEEKDAYS, toPuzzle, todayPuzzle, puzzleDate, weekday, isoDate, fmtDate, label, parseShares, clean, asWord, parseTags, cleanWord, toDays, seal, places, winner, summarise, ranking, insights };
+  /* ---------- the year ---------- */
+  const yearOf = n => puzzleDate(n).getUTCFullYear(), monthOf = n => puzzleDate(n).getUTCMonth();
+  const inYear = (days, y) => days.filter(d => yearOf(d.n) === y);
+  const monthDays = (y, m) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+
+  // One entry per month played: who led on points, and whether the month is over.
+  function months(days, ids, y, today) {
+    return Array.from({ length: 12 }, (_, m) => {
+      const s = summarise(inYear(days, y).filter(d => monthOf(d.n) === m), ids);
+      if (!s.played.length) return null;
+      const top = ranking(s, 'points').filter(x => x.rank === 1).map(x => x.id);
+      return { m, s, top, done: toPuzzle(y, m + 1, monthDays(y, m)) < today };
+    }).filter(Boolean);
+  }
+  function titles(list, ids) {
+    return Object.fromEntries(ids.map(p => [p, list.filter(x => x.done && x.top.length === 1 && x.top[0] === p).length]));
+  }
+
+  // Where each player finishes if they carry on like this. Null until there is a week to go on.
+  function pace(days, ids, y, today) {
+    if (yearOf(today) !== y || !days.length) return null;
+    const first = Math.min(...days.map(d => d.n)), gone = today - first + 1, left = toPuzzle(y, 12, 31) - today;
+    if (gone < 7) return null;
+    const s = summarise(days, ids);
+    return Object.fromEntries(ids.map(p => [p, Math.round(s.p[p].points + left * s.p[p].points / gone)]));
+  }
+
+  // Badges: value is how far a player has got, goal is what earns it.
+  function badges(days, ids) {
+    const s = summarise(days, ids), solved = p => days.filter(d => d.r[p] && d.r[p].guesses < FAIL).map(d => d.n);
+    const full = (list, key, size) => { const c = new Map(); list.forEach(n => c.set(key(n), (c.get(key(n)) || 0) + 1)); return [...c].map(([k, v]) => [v, size(k)]); };
+    const best = rows => rows.reduce((m, x) => (x[0] / x[1] > m[0] / m[1] ? x : m), [0, 1]);
+    const margin = p => Math.max(0, ...s.duels.filter(d => winner(d) === p).map(d => Math.min(...Object.values(d.r).filter(x => x.player !== p).map(x => x.guesses)) - d.r[p].guesses));
+    const weeks = p => full(solved(p), n => n - weekday(n), () => 7), cal = p => full(solved(p), n => yearOf(n) * 12 + monthOf(n), k => monthDays(Math.floor(k / 12), k % 12));
+    const times = rows => rows.filter(x => x[0] === x[1]).length;
+    const row = (id, title, how, f, goal, count) => ({ id, title, how, by: Object.fromEntries(ids.map(p => { const v = f(p), g = goal ?? best(cal(p))[1]; return [p, { value: v, goal: g, earned: v >= g, times: v >= g && count ? count(p) : 1 }]; })) });
+    return [
+      row('ace', 'Hole in one', 'Solve it on the first guess', p => s.p[p].dist[0], 1, p => s.p[p].dist[0]),
+      row('two', 'Mind reader', 'Solve it in two', p => s.p[p].dist[1], 1, p => s.p[p].dist[1]),
+      row('hat', 'Hat-trick', 'Win three contests in a row', p => s.p[p].streak, 3),
+      row('big', 'Landslide', 'Win a day by three guesses or more', margin, 3),
+      row('week', 'Perfect week', 'Solve every day, Monday to Sunday', p => best(weeks(p))[0], 7, p => times(weeks(p))),
+      row('month', 'Flawless month', 'Solve every day of a calendar month', p => best(cal(p))[0], null, p => times(cal(p))),
+      row('six', 'Escape artist', 'Scrape home on the sixth guess five times', p => s.p[p].dist[5], 5),
+      row('hard', 'Hard-mode hero', 'Play 25 days in hard mode', p => s.p[p].hard, 25),
+      row('fifty', 'Half-century', 'Solve 50 words in the year', p => s.p[p].points, 50),
+      row('hundred', 'Century', 'Solve 100 words in the year', p => s.p[p].points, 100),
+      row('run', 'Unbroken', 'Solve 30 days in a row', p => s.p[p].best, 30),
+      row('all', 'The full year', 'Solve 365 words in the year', p => s.p[p].points, 365),
+    ];
+  }
+
+  // How often each letter has turned up in the answers you've saved
+  function letterCounts(days) {
+    const out = Object.fromEntries([...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(c => [c, 0]));
+    days.forEach(d => { if (d.word) [...d.word.word].forEach(c => { out[c]++; }); });
+    return out;
+  }
+
+  const api = { yearOf, monthOf, inYear, monthDays, months, titles, pace, badges, letterCounts, FAIL, IDS, MIN_DAYS, WEEKDAYS, toPuzzle, todayPuzzle, puzzleDate, weekday, isoDate, fmtDate, label, parseShares, clean, asWord, parseTags, cleanWord, toDays, seal, places, winner, summarise, ranking, insights };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Logic = api;
 })(this);
