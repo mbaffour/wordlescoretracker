@@ -5,6 +5,7 @@ A Wordle score tracker for two to eight friends. Paste your Wordle share text ea
 - **Points:** one for every word you get, none for a miss.
 - **Rankings:** by points, by fewest attempts (average, with a miss counted as 7, after 3 days played) or by days won outright.
 - **Players:** add someone at any time. Removing a player hides their scores but keeps them, so they can come back.
+- **The year:** a day-by-day calendar, monthly champions, a year-end pace, badges that reset each January, the letters you've met, and a recap to copy.
 - **Word shelf:** save each day's answer, then star, tag, annotate, search and sort. Answers are typed in by hand.
 - **No spoilers:** today's word and everyone else's scores stay sealed until yours is in. This is a courtesy in the page, not a security feature.
 - **History:** filter, edit, delete with undo, and copy as CSV. Paste several days at once to catch up.

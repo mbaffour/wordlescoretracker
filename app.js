@@ -8,7 +8,7 @@ const local = { // one viewer's conveniences only
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
 };
 const S = { results: new Map(), players: new Map(), words: new Map(), me: local.get('duel-me'), ready: false, canSave: false, demo: null,
-  guess: null, range: 'all', by: 'points', show: 'all', limit: 20, open: new Set(), heroKey: '', undo: null, tag: '', wordLimit: 24, editing: null };
+  guess: null, range: 'all', by: 'points', show: 'all', limit: 20, open: new Set(), heroKey: '', undo: null, tag: '', wordLimit: 24, editing: null, year: null, cal: 'win' };
 const PARTS = ['results', 'players', 'words'];
 let store = null, saving = false;
 
@@ -100,6 +100,7 @@ function render() {
   $('demobar').hidden = !S.demo;
   hero(n, list, all, days.find(d => d.n === today), today);
   insightsView(n, L.summarise(inRange(days), list));
+  yearView(n, list, days);
   wordsView(days);
   history(n, list, days);
   backupView();
@@ -186,6 +187,64 @@ function tip(text, x, y) {
   const t = $('tip'); t.hidden = !text; if (!text) return;
   t.textContent = text; const w = t.offsetWidth;
   t.style.left = Math.max(8, Math.min(innerWidth - w - 8, x + 14 + w > innerWidth ? x - w - 14 : x + 14)) + 'px'; t.style.top = Math.max(8, y) + 'px';
+}
+
+/* ---------- the year ---------- */
+const MONTHS = Array.from({ length: 12 }, (_, m) => new Date(Date.UTC(2024, m, 1)).toLocaleDateString(undefined, { month: 'short', timeZone: 'UTC' }));
+function yearData(list, days) {
+  const today = L.todayPuzzle(), now = L.yearOf(today), years = [...new Set([now, ...days.filter(played).map(d => L.yearOf(d.n))])].sort((x, y) => y - x);
+  if (!years.includes(S.year)) S.year = now;
+  const mine = L.inYear(days, S.year), s = L.summarise(mine, list), mon = L.months(days, list, S.year, today);
+  return { today, now, years, mine, s, mon, titles: L.titles(mon, list), pace: L.pace(s.played, list, S.year, today), badges: L.badges(mine, list) };
+}
+function yearView(n, list, days) {
+  const Y = yearData(list, days), { s, today } = Y, live = S.year === Y.now, any = s.played.length > 0;
+  const opts = Y.years.map(y => `<option>${y}</option>`).join(''); if ($('yearpick').dataset.k !== opts) { $('yearpick').innerHTML = opts; $('yearpick').dataset.k = opts; }
+  $('yearpick').value = S.year; $('yearpick').hidden = Y.years.length < 2; $('copyyear').hidden = !any;
+  const total = L.toPuzzle(S.year, 12, 31) - L.toPuzzle(S.year, 1, 1) + 1, gone = today - L.toPuzzle(S.year, 1, 1) + 1;
+  $('yeartitle').textContent = live ? `Your ${S.year} so far` : `Your ${S.year}`;
+  $('yearsub').textContent = live ? `Day ${gone} of ${total}. Every score you add fills in a square.` : 'The whole year, one square a day.';
+  const sum = f => list.reduce((t, p) => t + f(s.p[p]), 0), stats = [];
+  const top = L.ranking(s, 'points'), lead = top.filter(x => x.rank === 1).map(x => n[x.id]);
+  if (any) {
+    stats.push([live ? 'Leading the year' : 'Champion', lead.length === 1 ? lead[0] : 'Level', lead.length === 1 ? plural(s.p[top[0].id].points, 'point') : lead.join(' and ')]);
+    stats.push(['Words solved', sum(x => x.points).toLocaleString(), `in ${plural(sum(x => x.dist.reduce((t, c, i) => t + c * Math.min(i + 1, 6), 0)), 'attempt')}`]);
+    stats.push(['Days contested', s.duels.length.toLocaleString(), `${plural(s.ties, 'day')} shared`]);
+    const won = list.filter(p => Y.titles[p] && Y.titles[p] === Math.max(...Object.values(Y.titles)));
+    if (won.length) stats.push(['Most months won', won.length === 1 ? n[won[0]] : 'Level', list.map(p => `${n[p]} ${Y.titles[p]}`).join(', ')]);
+    if (Y.pace) { const o = [...list].sort((x, y) => Y.pace[y] - Y.pace[x]); stats.push(['On pace for', `${Y.pace[o[0]]} points`, o.map(p => `${n[p]} ${Y.pace[p]}`).join(', ') + ' by 31 December']); }
+  }
+  $('yearstats').innerHTML = stats.map(x => `<div><dt>${esc(x[0])}</dt><dd>${esc(x[1])}<small>${esc(x[2])}</small></dd></div>`).join(''); $('yearstats').hidden = !any;
+
+  if (S.cal !== 'win' && !list.includes(S.cal)) S.cal = 'win';
+  radios($('calby'), 'calby', ['win', ...list], { ...n, win: 'Winners' }, S.cal);
+  $('calkey').innerHTML = S.cal === 'win' ? `${list.map(p => `<span><i class="key p${p}"></i>${esc(n[p])} won</span>`).join(' ')} <span><i class="key"></i>Shared</span> <span>Outlined: only one played. Tap a day to see it.</span>` : `${esc(n[S.cal])}’s attempts each day. Stronger colour means fewer. Tap a day to see it.`;
+  const by = new Map(Y.mine.map(d => [d.n, d]));
+  const cell = (k, date) => {
+    const d = by.get(k), on = k === today ? ' now' : '', r = d?.r[S.cal];
+    if (!d || (S.cal === 'win' ? !played(d) : !r)) return `<span class="${on}">${S.cal === 'win' || k >= today ? date : '·'}</span>`;
+    const w = L.winner(d), say = `${L.fmtDate(k, { day: 'numeric', month: 'long' })}: ${list.filter(p => d.r[p]).map(p => `${n[p]} ${L.label(d.r[p].guesses)}`).join(', ')}`;
+    const look = S.cal === 'win' ? `class="${w === 'tie' ? 'tie' : w ? `win p${w}` : ''}${on}"` : `class="heat p${S.cal}${on}" style="--m:${[62, 62, 50, 38, 27, 16, 0][r.guesses - 1]}%"`;
+    return `<button data-day="${k}" ${look} aria-label="${esc(say)}" title="${esc(say)}">${S.cal === 'win' ? date : L.label(r.guesses)}</button>`;
+  };
+  const html = MONTHS.map((name, m) => { const first = L.toPuzzle(S.year, m + 1, 1); return `<section class="mon"><h4>${esc(name)}</h4><div>${'<i></i>'.repeat(L.weekday(first))}${Array.from({ length: L.monthDays(S.year, m) }, (_, i) => cell(first + i, i + 1)).join('')}</div></section>`; }).join('');
+  if ($('cal').dataset.k !== html) { $('cal').innerHTML = html; $('cal').dataset.k = html; }
+
+  $('champs').innerHTML = Y.mon.map(({ m, s: t, top: who, done }) => `<li><span>${esc(MONTHS[m])}</span><b>${who.length === 1 ? `<i class="key p${who[0]}"></i>${esc(n[who[0]])}` : 'Level'}${done ? '' : ' leads'}</b><small>${list.map(p => `${esc(n[p])} ${t.p[p].points}`).join(', ')}</small></li>`.replace('Level leads', 'Level so far')).join('') || '<li><span></span><span class="soft">No months played yet.</span></li>';
+  const c = L.letterCounts(Y.mine), max = Math.max(...Object.values(c)), words = Y.mine.filter(d => d.word).length, often = Object.keys(c).filter(k => c[k] === max);
+  $('lettersub').textContent = words ? `From ${plural(words, 'saved answer')}. ${often.length < 4 ? `Most common: ${often.join(', ')}.` : ''}` : 'Save each day’s answer and this keyboard lights up.';
+  $('letters').innerHTML = ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'].map(row => `<div>${[...row].map(k => `<span style="--m:${max ? Math.round(70 * c[k] / max) : 0}%">${k}<small>${c[k] || ''}</small></span>`).join('')}</div>`).join('');
+  $('letters').setAttribute('aria-label', words ? Object.entries(c).filter(x => x[1]).sort((x, y) => y[1] - x[1]).map(x => `${x[0]} ${x[1]}`).join(', ') : 'No letters yet');
+
+  const won = b => list.filter(p => b.by[p].earned), rows = [...Y.badges].sort((x, y) => (won(y).length > 0) - (won(x).length > 0));
+  $('badgesub').textContent = `${rows.filter(b => won(b).length).length} of ${rows.length} won in ${S.year}. They start afresh every January.`;
+  $('badges').innerHTML = rows.map(b => { const w = won(b), near = [...list].sort((x, y) => b.by[y].value / b.by[y].goal - b.by[x].value / b.by[x].goal)[0], x = b.by[near];
+    return `<li class="${w.length ? 'got' : ''}"><b>${b.title}</b><p>${b.how}</p>${w.length ? `<p class="who">${w.map(p => `<span><i class="key p${p}"></i>${esc(n[p])}${b.by[p].times > 1 ? ` ×${b.by[p].times}` : ''}</span>`).join('')}</p>` : `<meter min="0" max="${x.goal}" value="${x.value}" aria-label="Progress"></meter><p>${x.value ? `Closest: ${esc(n[near])}, ${x.value} of ${x.goal}` : 'Nobody yet'}</p>`}</li>`; }).join('');
+}
+function recap() { // never mentions today's word
+  const n = names(), list = ids(), Y = yearData(list, allDays()), s = Y.s, got = Y.badges.filter(b => list.some(p => b.by[p].earned));
+  return [`Our Wordle ${S.year}${S.year === Y.now ? ' so far' : ''}`, ...L.ranking(s, 'points').map(({ id, rank }) => `${rank ?? '–'}. ${n[id]}: ${plural(s.p[id].points, 'point')}, ${s.p[id].avg ? s.p[id].avg.toFixed(2) + ' attempts, ' : ''}${plural(s.p[id].wins, 'day')} won${Y.titles[id] ? `, ${plural(Y.titles[id], 'month')} won` : ''}`),
+    ...(got.length ? ['', 'Badges', ...got.map(b => `${b.title}: ${list.filter(p => b.by[p].earned).map(p => n[p]).join(', ')}`)] : [])].join('\n');
 }
 
 /* ---------- word shelf ---------- */
@@ -386,6 +445,12 @@ $('form').addEventListener('submit', async e => {
   }
 });
 $('me').addEventListener('change', e => { setMe(e.target.value); render(); });
+$('calby').addEventListener('change', e => { S.cal = e.target.value; render(); });
+$('yearpick').addEventListener('change', e => { S.year = +e.target.value; render(); });
+$('copyyear').addEventListener('click', () => copy(recap(), 'Recap copied.'));
+$('cal').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const k = +b.dataset.day;
+  S.show = 'all'; S.open.add(k); S.limit = Math.max(S.limit, allDays().filter(d => d.n >= k).length); render();
+  const row = $('days').querySelector(`[data-n="${k}"]`); row.scrollIntoView({ block: 'center' }); row.querySelector('summary').focus({ preventScroll: true }); });
 $('range').addEventListener('change', e => { S.range = e.target.value; render(); });
 $('by').addEventListener('change', e => { S.by = e.target.value; render(); });
 $('show').addEventListener('change', e => { S.show = e.target.value; S.limit = 20; render(); });
@@ -438,7 +503,7 @@ $('tags').addEventListener('click', e => { const b = e.target.closest('button');
 $('find').addEventListener('input', () => wordsView(allDays())); $('sort').addEventListener('change', () => wordsView(allDays()));
 $('morewords').addEventListener('click', () => { S.wordLimit += 24; render(); });
 
-const demo = on => { S.demo = on ? sample() : null; S.show = 'all'; S.tag = ''; $('find').value = ''; S.open.clear(); render(); };
+const demo = on => { S.demo = on ? sample() : null; S.show = 'all'; S.tag = ''; S.cal = 'win'; S.year = on ? L.yearOf(L.todayPuzzle() - 24) : null; $('find').value = ''; S.open.clear(); render(); };
 $('demo-on').addEventListener('click', () => { demo(true); scrollTo(0, 0); });
 $('demo-off').addEventListener('click', () => demo(false));
 $('copy').addEventListener('click', () => { const n = names(), days = allDays(), s = L.summarise(days, ids()), d = days.find(x => x.n === L.todayPuzzle());
@@ -462,11 +527,11 @@ setInterval(newDay, 30000); document.addEventListener('visibilitychange', newDay
 /* ---------- start, putting back anything half-typed if a new version reloaded the page ---------- */
 const FIELDS = ['paste', 'day', 'date', 'word', 'note', 'find', 'sort', 'w-date', 'w-word', 'w-tags', 'w-note'];
 const hot = window.claude?.hot;
-hot?.snapshot?.(() => { if ($('names').open) readRoster(); return { v: 2, f: FIELDS.map(i => $(i).value), hard: $('hard').checked, star: $('w-star').checked, who: whoNow(), guess: S.guess, range: S.range, by: S.by, show: S.show, tag: S.tag, editing: S.editing, wording: $('wordbox').open, roster: $('names').open ? roster : null }; });
+hot?.snapshot?.(() => { if ($('names').open) readRoster(); return { v: 2, f: FIELDS.map(i => $(i).value), hard: $('hard').checked, star: $('w-star').checked, who: whoNow(), guess: S.guess, range: S.range, by: S.by, show: S.show, tag: S.tag, year: S.year, cal: S.cal, editing: S.editing, wording: $('wordbox').open, roster: $('names').open ? roster : null }; });
 async function start(d) {
   render();
   if (d?.v === 2) {
-    Object.assign(S, { guess: d.guess, range: d.range, by: d.by, tag: d.tag, editing: d.editing });
+    Object.assign(S, { guess: d.guess, range: d.range, by: d.by, tag: d.tag, year: d.year ?? null, cal: d.cal || 'win', editing: d.editing });
     FIELDS.forEach((i, k) => { $(i).value = d.f[k]; }); $('hard').checked = d.hard; $('w-star').checked = d.star;
     for (const k of ['range', 'by']) document.querySelector(`[name=${k}][value="${d[k]}"]`).checked = true;
     if (d.wording) { suggest(); $('wordbox').showModal(); } if (d.roster) openPlayers(d.roster);
