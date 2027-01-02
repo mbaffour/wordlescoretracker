@@ -155,3 +155,4 @@ dialog form{display:grid;gap:6px}dialog h2{margin-bottom:12px}dialog form>input{
 #sharebar{margin-top:16px}#links{border-top:1px solid var(--line);padding-top:18px;display:grid;gap:10px}#links p{max-width:68ch}
 #canvas{display:block;width:100%;max-width:340px;height:auto;margin:16px auto 12px;border-radius:8px}#indlg p{margin-bottom:16px}dialog textarea{margin-bottom:10px}
 #undobar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;border:2px solid var(--line);border-radius:6px;padding:8px 8px 8px 14px}#undobar p{flex:1 1 200px}
+.pastebtn{display:block;margin-bottom:8px}
