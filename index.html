@@ -40,6 +40,7 @@
     <div class="two">
       <div>
         <label for="paste">Paste from Wordle’s Share button, or a friend’s link</label>
+        <button type="button" class="pastebtn" data-paste="paste">Paste my result</button>
         <textarea id="paste" rows="7" placeholder="Wordle 1,234 4/6&#10;&#10;⬛🟨⬛⬛⬛&#10;…"></textarea>
         <small>Catching up? Paste several days at once.</small>
       </div>
@@ -184,7 +185,7 @@
   <h2 id="send-h">Send your score</h2>
   <p class="soft">Fill this in and you’ll get a link to text to your friend. They won’t see your score until they’ve played.</p>
   <label for="send-name">Your name, as your friend has it</label><input id="send-name" maxlength="16" autocomplete="off" required>
-  <label for="send-paste">Paste from Wordle’s Share button</label><textarea id="send-paste" rows="5" required></textarea>
+  <label for="send-paste">Paste from Wordle’s Share button</label><button type="button" class="pastebtn" data-paste="send-paste">Paste my result</button><textarea id="send-paste" rows="5" required></textarea>
   <label for="send-played">Words you played (optional)</label><input id="send-played" class="caps" maxlength="60" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false">
   <label for="send-note">Trash talk (optional)</label><input id="send-note" maxlength="120" autocomplete="off">
   <p id="senderr" class="err" role="alert"></p>

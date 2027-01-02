@@ -166,3 +166,8 @@ test('unsound links are refused', () => {
   bad({ words: ['CRANE', 'SLATE', 'PLATE'], answer: 'SLATE' }); bad({ answer: '<img>' });
   for (const c of ['', 'AAAA', 'bnVsbA', 'W10']) assert.equal(L.decodeScore(c), null);
 });
+
+test('reads the exact text the Wordle site shares, including the archive and high contrast', () => {
+  const [x] = L.parseShares('Archive January 1, 2027\nWordle 2,022 2/6*\n\n⬜🟦⬜⬜🟧\n🟧🟧🟧🟧🟧');
+  assert.deepEqual(x, { puzzle: 2022, guesses: 2, hard: true, grid: ['01002', '22222'] });
+});

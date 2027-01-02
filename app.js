@@ -352,7 +352,7 @@ function draft() {
   let list;
   if (text) {
     list = L.parseShares(text);
-    if (!list.length) return { error: 'I can’t find a Wordle result in that. It should include a line like “Wordle 1,234 4/6”.' };
+    if (!list.length) return { error: notFound(text) };
     list = [...new Map(list.map(r => [r.puzzle, r])).values()].sort((x, y) => x.puzzle - y.puzzle);
   } else if (S.guess || said.length) {
     const v = $('day').value; let puzzle = today - +v;
@@ -564,7 +564,7 @@ $('invite').addEventListener('click', () => sendLink(site() + '#send', 'Wordle d
 $('sendform').addEventListener('submit', async e => {
   e.preventDefault(); const err = t => { $('senderr').textContent = t; }, name = $('send-name').value.trim(), list = L.parseShares($('send-paste').value); err('');
   if (!name) return err('Add your name so your friend knows who it’s from.');
-  if (!list.length) return err('I can’t find a Wordle result in that. It should include a line like “Wordle 1,234 4/6”.');
+  if (!list.length) return err(notFound($('send-paste').value));
   if (list.length > 1) return err('Send one day at a time.');
   const r = list[0], words = L.splitWords($('send-played').value), got = L.checkWords({ words, guesses: r.guesses, grid: r.grid, answer: null });
   if (r.puzzle > L.todayPuzzle() + 1) return err('That puzzle hasn’t happened yet.');
@@ -608,6 +608,17 @@ $('inadd').addEventListener('click', () => { $('indlg').close(); if (S.demo) dem
 addEventListener('hashchange', readHash);
 function pasted() { const x = L.findLinks($('paste').value)[0], p = x && playerNamed(x.name); if (p) $('who-' + p).checked = true; form(); }
 $('paste').addEventListener('input', pasted);
+// Wordle's Share button makes text, not a link, so a New York Times link has no score inside it
+const notFound = text => (/nytimes\.com|nyti\.ms/i.test(text) ? 'New York Times links don’t contain a score. In Wordle, tap Share, choose Copy, then paste that here.' : 'I can’t find a Wordle result in that. It should include a line like “Wordle 1,234 4/6”.');
+for (const b of document.querySelectorAll('[data-paste]')) {
+  b.hidden = !navigator.clipboard?.readText;
+  b.addEventListener('click', async () => {
+    const box = $(b.dataset.paste); let text = '';
+    try { text = await navigator.clipboard.readText(); } catch { box.focus(); return toast('Your browser blocked that. Press and hold in the box, then tap Paste.'); }
+    if (!text.trim()) return toast('Nothing copied yet. In Wordle, tap Share, then Copy.');
+    box.value = text; box.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
 
 /* ---------- events ---------- */
 $('keys').insertAdjacentHTML('beforeend', [1, 2, 3, 4, 5, 6, 7].map(g => `<button type="button" value="${g}" aria-label="${g === 7 ? 'X, didn’t get it' : g}">${L.label(g)}</button>`).join(''));
