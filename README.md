@@ -2,7 +2,7 @@
 
 A Wordle score tracker for two to eight friends. Paste your Wordle share text each day and climb the ranking.
 
-- **Points:** one for every word you get, none for a miss.
+- **Points:** 6 for solving in 1 attempt, 5 in 2, 4 in 3, 3 in 4, 2 in 5, 1 in 6, and none for a miss.
 - **Rankings:** by points, by fewest attempts (average, with a miss counted as 7, after 3 days played) or by days won outright.
 - **Players:** add someone at any time. Removing a player hides their scores but keeps them, so they can come back.
 - **The year:** a day-by-day calendar, monthly champions, a year-end pace, badges that reset each January, the letters you've met, and a recap to copy.

@@ -26,12 +26,14 @@ test('ignores junk and drops a grid that disagrees with its score', () => {
 const AB = ['a', 'b'], ABC = ['a', 'b', 'c'];
 const sum = (list, ids) => L.summarise(L.toDays(list, ids), ids);
 
-test('one point per solve, none for a miss; fewest guesses wins the day', () => {
+test('six points for one attempt down to none for a miss; fewest guesses wins the day', () => {
   const s = sum([r(1, 'a', 3), r(1, 'b', 4), r(2, 'a', 7), r(2, 'b', 6), r(3, 'a', 4), r(3, 'b', 4), r(4, 'a', 1)], AB);
-  assert.equal(s.p.a.points, 3); assert.equal(s.p.b.points, 3);
+  assert.equal(s.p.a.points, 4 + 0 + 3 + 6); assert.equal(s.p.b.points, 3 + 1 + 3);
+  assert.equal(s.p.a.got, 3); assert.equal(s.p.b.got, 3);
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7].map(L.pointsFor), [6, 5, 4, 3, 2, 1, 0]);
   assert.equal(s.p.a.wins, 1); assert.equal(s.p.b.wins, 1); assert.equal(s.ties, 1);
   assert.equal(s.duels.length, 3);
-  assert.deepEqual(s.race.map(x => x.a.points), [1, 1, 2, 3]);
+  assert.deepEqual(s.race.map(x => x.a.points), [4, 4, 7, 13]);
 });
 
 test('daily places share equal scores', () => {
@@ -43,7 +45,7 @@ test('daily places share equal scores', () => {
 
 test('rankings by points, attempts and wins', () => {
   const s = sum([1, 2, 3, 4].flatMap(n => [r(n, 'a', 5), r(n, 'b', n === 1 ? 7 : 3)]).concat(r(4, 'c', 2)), ABC);
-  assert.deepEqual(L.ranking(s, 'points').map(x => x.id), ['a', 'b', 'c']);
+  assert.deepEqual(L.ranking(s, 'points').map(x => x.id), ['b', 'a', 'c']);
   const avg = L.ranking(s, 'avg'); // c has the best average but too few days
   assert.deepEqual(avg, [{ id: 'b', rank: 1 }, { id: 'a', rank: 2 }, { id: 'c', rank: null }]);
   assert.deepEqual(L.ranking(s, 'wins').map(x => x.id), ['b', 'c', 'a']);
@@ -96,7 +98,7 @@ test('months: champions, unfinished months and titles', () => {
 
 test('year pace needs a week and only covers the current year', () => {
   const at = d => L.toPuzzle(2027, 1, d), ten = L.toDays(Array.from({ length: 10 }, (_, i) => [r(at(i + 1), 'a', 3), r(at(i + 1), 'b', i % 2 ? 7 : 4)]).flat(), AB);
-  assert.deepEqual(L.pace(ten, AB, 2027, at(10)), { a: 365, b: 183 });
+  assert.deepEqual(L.pace(ten, AB, 2027, at(10)), { a: 4 * 365, b: 548 });
   assert.equal(L.pace(ten.slice(0, 3), AB, 2027, at(3)), null);
   assert.equal(L.pace(ten, AB, 2026, at(10)), null);
 });
@@ -109,6 +111,7 @@ test('badges: earned, counted and in progress', () => {
   assert.equal(b.week.a.times, 4); assert.deepEqual([b.week.b.value, b.week.b.earned], [6, false]);
   assert.equal(b.month.a.earned, true); assert.deepEqual([b.month.b.value, b.month.b.goal], [6, 28]);
   assert.equal(b.hat.a.earned, true); assert.equal(b.big.a.value, 5); assert.equal(b.six.b.earned, true);
+  assert.deepEqual([b.fifty.a.value, b.fifty.a.earned], [28, false]); // counts words solved, not points
   for (const x of L.badges([], ABC)) for (const p of ABC) assert.equal(x.by[p].earned, false);
 });
 
@@ -170,4 +173,10 @@ test('unsound links are refused', () => {
 test('reads the exact text the Wordle site shares, including the archive and high contrast', () => {
   const [x] = L.parseShares('Archive January 1, 2027\nWordle 2,022 2/6*\n\n⬜🟦⬜⬜🟧\n🟧🟧🟧🟧🟧');
   assert.deepEqual(x, { puzzle: 2022, guesses: 2, hard: true, grid: ['01002', '22222'] });
+});
+
+test('a real shared result', () => {
+  const [x] = L.parseShares('Wordle 2,022 5/6\n\n⬛🟨⬛⬛⬛\n🟨⬛🟨⬛⬛\n⬛🟨🟩🟨⬛\n⬛⬛🟩🟩🟩\n🟩🟩🟩🟩🟩');
+  assert.deepEqual(x, { puzzle: 2022, guesses: 5, hard: false, grid: ['01000', '10100', '01210', '00222', '22222'] });
+  assert.equal(L.isoDate(x.puzzle), '2027-01-01'); assert.equal(L.pointsFor(x.guesses), 2);
 });

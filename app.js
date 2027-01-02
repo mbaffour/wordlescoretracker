@@ -119,7 +119,7 @@ function render() {
   $('headline').textContent = !all.played.length ? 'Wordle duel' : first.length > 1 ? 'Dead level at the top'
     : gap || top.length < 2 ? `${n[top[0].id]} leads${gap ? ` by ${plural(gap, 'point')}` : ''}` : `${n[top[0].id]} leads on attempts`;
   $('sub').textContent = S.ready && !S.demo && !S.players.size ? 'Start with Players to add your names, then paste today’s result.'
-    : all.played.length && !gap && first.length === 1 && top.length > 1 ? `Level with ${n[top[1].id]} on points, but needing fewer attempts.` : 'Get the word, get a point. Rankings also track who needs the fewest attempts.';
+    : all.played.length && !gap && first.length === 1 && top.length > 1 ? `Level with ${n[top[1].id]} on points, but needing fewer attempts.` : 'Solve in 1 for 6 points, in 6 for 1 point. The fewer attempts, the more you score.';
   $('demobar').hidden = !S.demo;
   hero(n, list, all, days.find(d => d.n === today), today);
   insightsView(n, L.summarise(inRange(days), list));
@@ -136,7 +136,7 @@ function hero(n, list, all, day, today) {
   const html = list.map(p => {
     const r = day?.r[p], sealed = day?.sealed.includes(p), s = all.p[p];
     const got = r ? `${L.label(r.guesses)}/6${field > 1 ? `, ${win !== p && pl[p] === 1 ? 'tied ' : ''}${ordinal(pl[p])}` : ''}` : sealed ? 'Sealed' : 'Not in yet';
-    return `<div class="side p${p}"><h2>${esc(n[p])}</h2><div class="score">${s.points}</div><p class="lab">${s.points === 1 ? 'point' : 'points'}, ${plural(s.wins, 'day')} won</p>
+    return `<div class="side p${p}"><h2>${esc(n[p])}</h2><div class="score${s.points > 999 ? ' long' : ''}">${s.points}</div><p class="lab">${s.points === 1 ? 'point' : 'points'}, ${plural(s.wins, 'day')} won</p>
       <p class="got">${got}</p>${r ? (r.grid ? tiles(r.grid, r.words) : letters(r.guesses === 7 ? 'OUCH!' : 'DONE!')) : letters(sealed ? 'SHHHH' : 'READY')}${r?.note ? `<q>${esc(r.note)}</q>` : ''}${sealed ? `<p class="tap">${meNow() ? 'Add your score to reveal it' : 'Choose who you are, above'}</p>` : ''}</div>`;
   }).join('') + `<p id="when">Wordle ${today.toLocaleString()}, ${esc(L.fmtDate(today, { weekday: 'long', day: 'numeric', month: 'long' }))}${day?.word ? `: the word was ${day.word.word}` : ''}</p>`;
   if (html === S.heroKey) return;
@@ -144,14 +144,14 @@ function hero(n, list, all, day, today) {
   h.classList.toggle('duo', duo);
   if (duo) {
     const gap = all.p[list[0]].points - all.p[list[1]].points || (all.p[list[0]].wins - all.p[list[1]].wins) / 2;
-    h.style.setProperty('--split', Math.min(58, Math.max(42, 50 + gap * 1.5)) + '%');
+    h.style.setProperty('--split', Math.min(58, Math.max(42, 50 + gap * .5)) + '%');
     h.style.setProperty('--l', getComputedStyle(h.children[0]).getPropertyValue('--fill')); h.style.setProperty('--r', getComputedStyle(h.children[1]).getPropertyValue('--fill'));
   }
   h.classList.remove('fresh'); void h.offsetWidth; h.classList.add('fresh');
 }
 
 const MEASURE = {
-  points: { rule: 'One point for every word you get, none for a miss. Equal points are split by fewest attempts.', title: 'The race for points', sub: 'Points behind the leader, day by day' },
+  points: { rule: '6 points for solving in 1, then one fewer for each extra attempt, and none for a miss. Equal points are split by fewest attempts.', title: 'The race for points', sub: 'Points behind the leader, day by day' },
   avg: { rule: `Average attempts per day, lowest first. A miss counts as 7. You’re ranked after ${L.MIN_DAYS} days.`, title: 'Who needs fewer attempts', sub: 'Average attempts so far. Higher on the chart is better' },
   wins: { rule: 'A day is won by using the fewest attempts when at least two of you play. Shared first places don’t count.', title: 'The race for days won', sub: 'Days won behind the leader, day by day' },
 };
@@ -238,7 +238,7 @@ function yearView(n, list, days) {
   const top = L.ranking(s, 'points'), lead = top.filter(x => x.rank === 1).map(x => n[x.id]);
   if (any) {
     stats.push([live ? 'Leading the year' : 'Champion', lead.length === 1 ? lead[0] : 'Level', lead.length === 1 ? plural(s.p[top[0].id].points, 'point') : lead.join(' and ')]);
-    stats.push(['Words solved', sum(x => x.points).toLocaleString(), `in ${plural(sum(x => x.dist.reduce((t, c, i) => t + c * Math.min(i + 1, 6), 0)), 'attempt')}`]);
+    stats.push(['Words solved', sum(x => x.got).toLocaleString(), `in ${plural(sum(x => x.dist.reduce((t, c, i) => t + c * Math.min(i + 1, 6), 0)), 'attempt')}`]);
     stats.push(['Days contested', s.duels.length.toLocaleString(), `${plural(s.ties, 'day')} shared`]);
     const won = list.filter(p => Y.titles[p] && Y.titles[p] === Math.max(...Object.values(Y.titles)));
     if (won.length) stats.push(['Most months won', won.length === 1 ? n[won[0]] : 'Level', list.map(p => `${n[p]} ${Y.titles[p]}`).join(', ')]);
@@ -416,7 +416,7 @@ async function change(list, text, undoable = true) {
 }
 function verdict(r) {
   const d = allDays().find(x => x.n === r.puzzle), n = names(); if (!d?.r[r.player]) return 'Saved. It stays sealed until you play.';
-  const point = r.guesses === L.FAIL ? 'no point this time' : `a point for ${n[r.player]}`, left = ids().filter(p => !d.r[p]), w = L.winner(d);
+  const point = r.guesses === L.FAIL ? 'no points this time' : `${plural(L.pointsFor(r.guesses), 'point')} for ${n[r.player]}`, left = ids().filter(p => !d.r[p]), w = L.winner(d);
   return `Saved: ${point}.${w === 'tie' ? ' First place is shared.' : w ? ` ${n[w]} ${left.length ? 'is ahead' : 'wins the day'}.` : ''}${left.length && r.puzzle >= L.todayPuzzle() ? ` Waiting for ${left.length > 2 ? left.length + ' more' : left.map(p => n[p]).join(' and ')}.` : ''}`;
 }
 let toastTimer;
